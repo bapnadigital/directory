@@ -5,6 +5,10 @@ import { page } from "../ui";
 import { RateStrip } from "./rates";
 import { checkGstin } from "../gstcheck";
 import { siteUrl } from "../ui";
+import { clientIp } from "../auth";
+import { allow } from "../db";
+import { isPaidMember, looksAutomated } from "./contact";
+const sha256 = async (x: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 // Free calculators. The maths runs in the browser (public/tools.js); live
 // rates are filled in from /api/rates.
@@ -130,15 +134,22 @@ toolsApp.get("/tools", (c) => page(c, {
 // ───────────── GST number checker (free; also used by Shree Kalptaru Bullion's KYC checks) ─────────────
 // No government login or CAPTCHA is touched: the GSTIN is checked offline (check digit, state, PAN) and
 // looked up in this directory, whose GST status and start date come from the listing data.
+// One free check per visitor (by IP, per year); after that, paid members only. (The Shree Kalptaru
+// Bullion KYC desk reads the directory database directly, not through this endpoint.)
 toolsApp.get("/api/gst", async (c) => {
   const r = checkGstin(c.req.query("g") ?? "");
+  if (!(await isPaidMember(c.env.DB, c.get("user")))) {
+    if (looksAutomated(c)) return c.json({ error: "members-only", gstin: r.gstin }, 402);
+    const ip = await sha256(`gst|${clientIp(c)}`);
+    if (!(await allow(c.env, `gstfree:${ip}`, 1, 365 * 86400))) return c.json({ error: "members-only", gstin: r.gstin }, 402);
+  }
   let listing: null | { name: string; city: string | null; state: string | null; gst_status: string | null; gst_since: string | null; url: string } = null;
   if (r.gstin.length === 15) {
     const b = await c.env.DB.prepare(`SELECT slug, name, city, state, gst_status, gst_since FROM businesses WHERE gst = ? LIMIT 1`).bind(r.gstin)
       .first<{ slug: string; name: string; city: string | null; state: string | null; gst_status: string | null; gst_since: string | null }>();
     if (b) listing = { name: b.name, city: b.city, state: b.state, gst_status: b.gst_status, gst_since: b.gst_since, url: `${siteUrl(c)}/b/${b.slug}` };
   }
-  return c.json({ ...r, listing }, 200, { "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" });
+  return c.json({ ...r, listing }, 200, { "cache-control": "private, no-store" });
 });
 
 toolsApp.get("/tools/gst-number-checker", (c) => page(c, {
@@ -149,7 +160,7 @@ toolsApp.get("/tools/gst-number-checker", (c) => page(c, {
   <main class="wrap" style="padding-top:26px">
     <a class="small muted" href="/tools">← All tools</a>
     <h1 style="font-size:28px;margin:8px 0 4px">🔎 GST number checker</h1>
-    <p class="muted small" style="max-width:680px">Before you deal with a new supplier or buyer, check their GST number. We test whether it is genuine, which state and PAN it belongs to, and whether the business is in our directory.</p>
+    <p class="muted small" style="max-width:680px">Your first check is free; Premium members check without limit. Before you deal with a new supplier or buyer, check their GST number. We test whether it is genuine, which state and PAN it belongs to, and whether the business is in our directory.</p>
     <div class="layout listing" style="margin-top:16px">
       <div class="stack">
         <form class="card" id="gstf">
@@ -172,7 +183,7 @@ toolsApp.get("/tools/gst-number-checker", (c) => page(c, {
 function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 var C={ok:"#17703f",warn:"#8a6400",fail:"#b3261e"},S={ok:"✓",warn:"!",fail:"✗"};
 f.addEventListener("submit",function(ev){ev.preventDefault();var g=f.g.value.trim();if(!g)return;o.innerHTML='<span class="muted small">Checking…</span>';
-fetch("/api/gst?g="+encodeURIComponent(g)).then(function(r){return r.json()}).then(function(j){
+fetch("/api/gst?g="+encodeURIComponent(g),{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(j){if(j.error==="members-only"){o.innerHTML='<div class="card" style="background:var(--bg2,#fff8e6)"><b>You have used your free GST check.</b><p class="small" style="margin:6px 0 10px">Unlimited GST checks, with directory matches and GST status, are part of Premium membership.</p><a class="btn" href="/pricing">See membership plans</a> <a class="btn ghost" href="/login">Sign in</a></div>';return}
 var h='<p style="margin:0 0 8px;font-weight:700;color:'+(j.valid?C.ok:C.fail)+'">'+(j.valid?"The number is valid: "+e(j.gstin):"This is not a valid GST number")+'</p>';
 h+=j.checks.map(function(c){return '<div class="small" style="padding:5px 0;border-top:1px solid var(--border)"><b style="color:'+C[c.st]+'">'+S[c.st]+' '+e(c.name)+'</b> · '+e(c.msg)+'</div>'}).join("");
 if(j.valid){h+=j.listing?'<div class="small" style="padding:8px 0;border-top:1px solid var(--border)"><b style="color:'+C.ok+'">✓ Listed on Jewellery Sahi Hai</b> · <a class="gold" href="'+e(j.listing.url)+'">'+e(j.listing.name)+'</a>'+(j.listing.city?', '+e(j.listing.city):'')+(j.listing.gst_status?' · GST '+e(j.listing.gst_status):'')+(j.listing.gst_since?' since '+e(String(j.listing.gst_since).slice(0,10)):'')+'</div>':'<div class="small muted" style="padding:8px 0;border-top:1px solid var(--border)">Not listed in our directory yet.</div>';
