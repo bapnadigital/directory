@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import type { AppEnv } from "../auth";
 import { page } from "../ui";
 import { RateStrip } from "./rates";
+import { checkGstin } from "../gstcheck";
+import { siteUrl } from "../ui";
 
 // Free calculators. The maths runs in the browser (public/tools.js); live
 // rates are filled in from /api/rates.
@@ -119,8 +121,63 @@ toolsApp.get("/tools", (c) => page(c, {
     <p class="muted small">Free to use, no sign-in. Rates are filled in live from the bullion desk.</p>
     <div style="margin-top:16px"><RateStrip c={c} /></div>
     <div class="grid g3" style="margin-top:6px">
+      <a class="card" href="/tools/gst-number-checker"><b>🔎 GST number checker</b><p class="small muted" style="margin-bottom:0">Is a GSTIN genuine? State, PAN and directory listing.</p></a>
       {TOOLS.map((t) => <a class="card" href={`/tools/${t.slug}`}><b>{t.icon} {t.name}</b><p class="small muted" style="margin-bottom:0">{t.short}</p></a>)}
     </div>
+  </main>
+)));
+
+// ───────────── GST number checker (free; also used by Shree Kalptaru Bullion's KYC checks) ─────────────
+// No government login or CAPTCHA is touched: the GSTIN is checked offline (check digit, state, PAN) and
+// looked up in this directory, whose GST status and start date come from the listing data.
+toolsApp.get("/api/gst", async (c) => {
+  const r = checkGstin(c.req.query("g") ?? "");
+  let listing: null | { name: string; city: string | null; state: string | null; gst_status: string | null; gst_since: string | null; url: string } = null;
+  if (r.gstin.length === 15) {
+    const b = await c.env.DB.prepare(`SELECT slug, name, city, state, gst_status, gst_since FROM businesses WHERE gst = ? LIMIT 1`).bind(r.gstin)
+      .first<{ slug: string; name: string; city: string | null; state: string | null; gst_status: string | null; gst_since: string | null }>();
+    if (b) listing = { name: b.name, city: b.city, state: b.state, gst_status: b.gst_status, gst_since: b.gst_since, url: `${siteUrl(c)}/b/${b.slug}` };
+  }
+  return c.json({ ...r, listing }, 200, { "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" });
+});
+
+toolsApp.get("/tools/gst-number-checker", (c) => page(c, {
+  title: "GST number checker for jewellers — free", path: "/tools/gst-number-checker",
+  desc: "Check a GSTIN for free: is the number genuine (check digit), which state and PAN it belongs to, and whether the jeweller is listed on Jewellery Sahi Hai with its GST status.",
+  jsonld: { "@context": "https://schema.org", "@type": "WebApplication", name: "GST number checker", applicationCategory: "BusinessApplication", operatingSystem: "Any", offers: { "@type": "Offer", price: "0", priceCurrency: "INR" } },
+}, (
+  <main class="wrap" style="padding-top:26px">
+    <a class="small muted" href="/tools">← All tools</a>
+    <h1 style="font-size:28px;margin:8px 0 4px">🔎 GST number checker</h1>
+    <p class="muted small" style="max-width:680px">Before you deal with a new supplier or buyer, check their GST number. We test whether it is genuine, which state and PAN it belongs to, and whether the business is in our directory.</p>
+    <div class="layout listing" style="margin-top:16px">
+      <div class="stack">
+        <form class="card" id="gstf">
+          <label>GST number (GSTIN)<input name="g" maxlength={20} autocomplete="off" placeholder="27ABCDE1234F1Z5" style="text-transform:uppercase" required /></label>
+          <button class="btn" type="submit" style="margin-top:10px">Check</button>
+          <div id="gstr" aria-live="polite" style="margin-top:12px"></div>
+        </form>
+        <div class="card"><h2 style="font-size:18px">What this checks</h2><ul class="small muted" style="margin:8px 0 0;padding-left:18px">
+          <li>The check digit: the 15th character is calculated from the other 14, so a mistyped or invented number fails.</li>
+          <li>The state code (first 2 digits) and the PAN inside the number (characters 3 to 12), with the holder type.</li>
+          <li>Whether the business is listed on Jewellery Sahi Hai, with its GST status and start date as recorded in the listing.</li>
+          <li>To see live status and returns filed, confirm on the GST portal's Search Taxpayer page (it asks for a captcha).</li></ul></div>
+      </div>
+      <aside class="stack">
+        <a class="card small" href="/directory"><b>Find a jeweller</b><p class="muted" style="margin:4px 0 0">Search manufacturers, wholesalers, bullion dealers and retailers across India.</p></a>
+        <div class="card small"><b>More tools</b>{TOOLS.map((x) => <a style="display:block;padding:6px 0;border-top:1px solid var(--border)" href={`/tools/${x.slug}`}>{x.icon} {x.name}</a>)}</div>
+      </aside>
+    </div>
+    <script dangerouslySetInnerHTML={{ __html: `(function(){var f=document.getElementById("gstf"),o=document.getElementById("gstr");
+function e(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+var C={ok:"#17703f",warn:"#8a6400",fail:"#b3261e"},S={ok:"✓",warn:"!",fail:"✗"};
+f.addEventListener("submit",function(ev){ev.preventDefault();var g=f.g.value.trim();if(!g)return;o.innerHTML='<span class="muted small">Checking…</span>';
+fetch("/api/gst?g="+encodeURIComponent(g)).then(function(r){return r.json()}).then(function(j){
+var h='<p style="margin:0 0 8px;font-weight:700;color:'+(j.valid?C.ok:C.fail)+'">'+(j.valid?"The number is valid: "+e(j.gstin):"This is not a valid GST number")+'</p>';
+h+=j.checks.map(function(c){return '<div class="small" style="padding:5px 0;border-top:1px solid var(--border)"><b style="color:'+C[c.st]+'">'+S[c.st]+' '+e(c.name)+'</b> · '+e(c.msg)+'</div>'}).join("");
+if(j.valid){h+=j.listing?'<div class="small" style="padding:8px 0;border-top:1px solid var(--border)"><b style="color:'+C.ok+'">✓ Listed on Jewellery Sahi Hai</b> · <a class="gold" href="'+e(j.listing.url)+'">'+e(j.listing.name)+'</a>'+(j.listing.city?', '+e(j.listing.city):'')+(j.listing.gst_status?' · GST '+e(j.listing.gst_status):'')+(j.listing.gst_since?' since '+e(String(j.listing.gst_since).slice(0,10)):'')+'</div>':'<div class="small muted" style="padding:8px 0;border-top:1px solid var(--border)">Not listed in our directory yet.</div>';
+h+='<p class="small" style="margin:10px 0 0"><a class="gold" href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noopener">Confirm live status on the GST portal →</a></p>'}
+o.innerHTML=h}).catch(function(){o.innerHTML='<span class="small" style="color:#b3261e">Could not check just now. Try again.</span>'})})})();` }} />
   </main>
 )));
 
