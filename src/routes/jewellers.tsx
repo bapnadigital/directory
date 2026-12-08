@@ -2,233 +2,140 @@
 import { Hono } from "hono";
 import { raw } from "hono/html";
 import type { AppEnv } from "../auth";
-import { clientIp } from "../auth";
-import { allow, now } from "../db";
-import { page } from "../ui";
-import { qrSvg } from "./growth";
-import { BOT_MSG, Turnstile, humanOk } from "../turnstile";
+import { page, siteUrl } from "../ui";
 
-// "Jewellery Sahi Hai for Jewellers": managed WhatsApp exhibition lead capture, delivered by Bapna Digital.
+// /for-jewellers: a trade guide on following up exhibition enquiries. It introduces Everintro for Jewellers;
+// demos, pricing and signup live on Everintro, so this page has no form and no price list.
 export const jewellers = new Hono<AppEnv>();
+const EVERINTRO = "https://everintro.com/jewellers";
 
-const NEEDS = ["Catalogue requests", "Sample requests", "Callbacks", "All three"] as const;
-
-// Fictional sample data for the on-page demo. Nothing here is sent anywhere.
-type Flow = { id: string; tab: string; chat: ["in" | "out", string][]; lead: [string, string][] };
-const FLOWS: Flow[] = [
-  { id: "catalogue", tab: "Request a catalogue",
-    chat: [["out", "Hi! Welcome to Aarohi Jewels at Hall 3. What can we help you with?"], ["in", "Request a catalogue"], ["out", "Which collection?"], ["in", "Temple Jewellery"], ["out", "Your business name and city?"], ["in", "Meenakshi Jewellers, Coimbatore"], ["out", "Thank you. Kavya from our team will send the Temple Jewellery catalogue shortly."]],
-    lead: [["Enquiry", "Catalogue request"], ["Collection", "Temple Jewellery"], ["Buyer", "Meenakshi Jewellers, Coimbatore"], ["Event", "Sample Jewellery Expo, Mumbai"], ["Assigned to", "Kavya (Sales)"], ["Next action", "Send catalogue PDF"], ["Status", "New"]] },
-  { id: "samples", tab: "Ask for samples",
-    chat: [["out", "Hi! Welcome to Aarohi Jewels at Hall 3. What can we help you with?"], ["in", "Ask for samples"], ["out", "Which collection are the samples from?"], ["in", "Lightweight Bangles"], ["out", "Your business name and city?"], ["in", "Rajat Ornaments, Indore"], ["out", "Noted. Imran will confirm sample availability and next steps with you."]],
-    lead: [["Enquiry", "Sample request"], ["Collection", "Lightweight Bangles"], ["Buyer", "Rajat Ornaments, Indore"], ["Event", "Sample Jewellery Expo, Mumbai"], ["Assigned to", "Imran (Sales)"], ["Next action", "Confirm availability and next steps"], ["Status", "Assigned"]] },
-  { id: "callback", tab: "Schedule a callback",
-    chat: [["out", "Hi! Welcome to Aarohi Jewels at Hall 3. What can we help you with?"], ["in", "Schedule a callback"], ["out", "When should we call you?"], ["in", "Tomorrow, 11 am to 1 pm"], ["out", "Your business name and city?"], ["in", "Shubhlabh Gold, Nagpur"], ["out", "Done. Kavya will call you tomorrow between 11 am and 1 pm."]],
-    lead: [["Enquiry", "Callback"], ["Preferred time", "Tomorrow, 11 am to 1 pm"], ["Buyer", "Shubhlabh Gold, Nagpur"], ["Event", "Sample Jewellery Expo, Mumbai"], ["Assigned to", "Kavya (Sales)"], ["Next action", "Call in the preferred window"], ["Status", "Follow-up due"]] },
+// Fictional example: eight shortlisted designs, three selected for a quote, one salesperson responsible.
+const DESIGNS: [string, string, string, boolean][] = [
+  ["TN-1042", "Temple necklace", "42.5 g", true], ["TN-1057", "Temple haram", "68.2 g", false], ["BG-2210", "Kada bangle pair", "31.0 g", true], ["BG-2234", "Lightweight bangles", "18.4 g", false],
+  ["ER-3105", "Jhumka earrings", "12.6 g", true], ["ER-3122", "Chandbali earrings", "14.1 g", false], ["PD-4018", "Lakshmi pendant", "9.8 g", false], ["RG-5120", "Gents ring", "7.2 g", false],
+];
+const STEPS: [string, string][] = [
+  ["Exchange details", "The salesperson exchanges details with the buyer using a digital card or the booth QR."],
+  ["Shortlist the exact designs", "They shortlist the exact designs the buyer selected, by design code, while the buyer is still at the counter."],
+  ["Share on WhatsApp", "They share the shortlist on WhatsApp, and the buyer requests a quote or samples on selected pieces."],
+  ["Manager sees the follow-up", "The sales manager sees the assigned salesperson, the next follow-up date, and the order outcome when it is recorded."],
+];
+const CHECK: [string, string[]][] = [
+  ["Before the show", ["Prepare design codes and photos for the pieces you are taking.", "Assign salesperson responsibilities: who attends which buyers or collections.", "Agree on what information to capture from every buyer."]],
+  ["At the booth", ["Record the exact designs the buyer selected, not just “liked temple range”.", "Confirm the next action before the buyer leaves: quote, samples or a call, and by when."]],
+  ["After the show", ["Review pending quotes and sample requests.", "Chase overdue follow-ups, salesperson by salesperson.", "Record orders against the enquiries they came from."]],
+];
+const PARTS: [string, string][] = [
+  ["Sales cards", "A digital card for each salesperson to exchange details with a buyer."],
+  ["Booth QR codes", "A QR at the booth so a buyer can connect without typing a number."],
+  ["Catalogue links", "Links to your catalogue that the team can share."],
+  ["Buyer shortlists", "The exact designs a buyer picked, kept against that buyer."],
+  ["Follow-ups", "The salesperson responsible and the next follow-up date."],
+  ["Manager reporting", "A view for the owner or sales manager of what is pending and what was recorded as an order."],
 ];
 
-const Chat = ({ f, short }: { f: Flow; short?: boolean }) => (
-  <div class="fj-chat" aria-label="Sample WhatsApp conversation">{(short ? f.chat.slice(0, 4) : f.chat).map(([d, t]) => <p class={d === "in" ? "fj-in" : "fj-out"}><span class="sr">{d === "in" ? "Buyer: " : "Your business: "}</span>{t}</p>)}</div>
-);
-const Lead = ({ f, short }: { f: Flow; short?: boolean }) => (
-  <dl class="fj-lead">{(short ? f.lead.filter(([k]) => ["Enquiry", "Collection", "Assigned to", "Next action"].includes(k)) : f.lead).map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-);
-
 const CSS = `
-.fj .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fj-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:36px;align-items:center;text-align:left;padding:54px 0 40px}
 .fj-hero h1{font-size:clamp(32px,4.6vw,52px);line-height:1.08;margin:12px 0 0}
 .fj-hero .lead{color:#d5dcec;font-size:17px;line-height:1.6;margin:16px 0 0;max-width:560px}
 .fj-hero .eyebrow{color:#f1cd6b}
 .fj-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
 .fj-hero .btn.ghost{color:#fff;border-color:rgba(255,255,255,.5);background:transparent}
-.fj-note{color:#b9c4dc;font-size:13px;margin-top:12px}
-.fj-prev{background:#fff;color:var(--text);border-radius:22px;padding:16px;box-shadow:0 24px 60px -24px rgba(0,0,0,.6)}
-.fj-prev-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.fj-fine{font-size:12px;color:#5b6478}
-.fj-tag{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
-.fj-prev-g{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px}
-.fj-qr{border:1px solid var(--border);border-radius:14px;padding:8px;text-align:center}
-.fj-qr svg{width:100%;height:auto;display:block;opacity:.85}
-.fj-qr small{display:block;font-size:10.5px;color:#5b6478;margin-top:4px;line-height:1.3}
-.fj-chat{background:#efe9df;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px}
-.fj-chat p{margin:0;max-width:86%;padding:7px 10px;border-radius:12px;font-size:13.5px;line-height:1.4}
-.fj-out{background:#fff;align-self:flex-start;border-top-left-radius:4px}
-.fj-in{background:#dcf5c9;align-self:flex-end;border-top-right-radius:4px}
+.fj-quote{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-left:4px solid #e6b84a;border-radius:16px;padding:22px 24px;color:#fff;font-size:20px;line-height:1.5;font-style:italic}
+.fj-quote small{display:block;font-style:normal;font-size:13px;color:#b9c4dc;margin-top:10px}
+.fj-ex{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
+.fj-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;list-style:none;padding:0;margin:10px 0 0}
+.fj-grid li{border:1px solid var(--border);border-radius:12px;padding:10px;background:#fff;font-size:13px;position:relative}
+.fj-grid li.sel{border-color:var(--gold-bg);background:#fffaf0}
+.fj-ph{height:54px;border-radius:8px;background:linear-gradient(135deg,#f3ead2,#e9dcb6);display:grid;place-items:center;font-size:22px;margin-bottom:8px}
+.fj-grid b{display:block}.fj-grid span{color:var(--muted)}
+.fj-flag{display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#7a5200;background:#f8e3ad;border-radius:999px;padding:2px 8px}
 .fj-lead{margin:10px 0 0;border:1px solid var(--border);border-radius:14px;overflow:hidden}
-.fj-lead div{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;font-size:13.5px;border-top:1px solid var(--border)}
-.fj-lead div:first-child{border-top:0}
-.fj-lead dt{color:var(--muted)}.fj-lead dd{margin:0;font-weight:600;text-align:right}
-.fj-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
-.fj-tabs button{font:inherit;font-weight:600;padding:10px 16px;border-radius:999px;border:1px solid var(--border);background:#fff;color:var(--text);cursor:pointer}
-.fj-tabs button[aria-selected=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
-.fj-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
-.fj-panel[hidden]{display:none}
-.fj-steps{counter-reset:s;list-style:none;padding:0;margin:0 0 12px}
-.fj-steps li{counter-increment:s;padding:6px 0 6px 34px;position:relative;font-size:14.5px}
-.fj-steps li::before{content:counter(s);position:absolute;left:0;top:5px;width:24px;height:24px;border-radius:50%;background:var(--gold-bg);color:#3b2a00;font-weight:700;font-size:13px;display:grid;place-items:center}
-.fj-price{max-width:560px;margin:0 auto;text-align:center;border:2px solid var(--gold-bg);background:#fffaf0}
-.fj-price .amt{font-size:44px;font-weight:800;color:var(--navy);line-height:1.1}
-.fj-form{max-width:640px;margin:0 auto}
-.fj-consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:12px 0}
-.fj-consent input{width:auto;margin-top:3px}
-.fj-msg{padding:10px 12px;border-radius:10px;font-size:14px;margin-bottom:10px}
-.fj-msg.ok{background:#e8f6ec;color:#14532d;border:1px solid #b7e1c1}.fj-msg.err{background:#fdecec;color:#7f1d1d;border:1px solid #f3bcbc}
+.fj-lead div{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;font-size:14px;border-top:1px solid var(--border)}
+.fj-lead div:first-child{border-top:0}.fj-lead dt{color:var(--muted)}.fj-lead dd{margin:0;font-weight:600;text-align:right}
+.fj-steps{counter-reset:s;list-style:none;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.fj-steps li{counter-increment:s;background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px;font-size:14px}
+.fj-steps li::before{content:counter(s);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--gold-bg);color:#3b2a00;font-weight:700;font-size:13px;margin-bottom:8px}
+.fj-steps b{display:block;margin-bottom:4px}
+.fj-check ul{margin:8px 0 0;padding-left:18px;font-size:14.5px;line-height:1.7}
+.fj-tag{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.fj-fine{font-size:12px;color:#5b6478}
 .fj-sticky{display:none}
-@media(max-width:860px){.fj-hero{grid-template-columns:minmax(0,1fr);padding:34px 0 26px}.fj-panel{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:560px){.fj-prev-g{grid-template-columns:92px minmax(0,1fr)}.fj-tabs button{flex:1 1 100%}.fj-sticky{display:block;position:fixed;left:0;right:0;bottom:0;padding:10px 14px;background:#fff;border-top:1px solid var(--border);z-index:30}.fj-sticky .btn{display:block;text-align:center}.fj{padding-bottom:70px}}
+@media(max-width:860px){.fj-hero{grid-template-columns:minmax(0,1fr);padding:34px 0 26px}.fj-ex{grid-template-columns:minmax(0,1fr)}.fj-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.fj-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fj-steps{grid-template-columns:minmax(0,1fr)}.fj-quote{font-size:17px}.fj-sticky{display:block;position:fixed;left:0;right:0;bottom:0;padding:10px 14px;background:#fff;border-top:1px solid var(--border);z-index:30}.fj-sticky .btn{display:block;text-align:center}.fj{padding-bottom:70px}}
 @media(prefers-reduced-motion:reduce){.fj *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 `;
 
-const JS = `(function(){
-var tabs=[].slice.call(document.querySelectorAll('.fj-tabs [role=tab]'));
-function pick(i,focus){tabs.forEach(function(t,k){var on=k===i;t.setAttribute('aria-selected',on?'true':'false');t.tabIndex=on?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!on;});if(focus)tabs[i].focus();}
-tabs.forEach(function(t,i){t.addEventListener('click',function(){pick(i);});t.addEventListener('keydown',function(e){var k=e.key,n=tabs.length;if(k==='ArrowRight'||k==='ArrowDown'){e.preventDefault();pick((i+1)%n,true);}else if(k==='ArrowLeft'||k==='ArrowUp'){e.preventDefault();pick((i+n-1)%n,true);}else if(k==='Home'){e.preventDefault();pick(0,true);}else if(k==='End'){e.preventDefault();pick(n-1,true);}});});
-if(tabs.length)pick(0);
-var f=document.getElementById('fj-form');if(!f||!window.fetch)return;
-f.addEventListener('submit',function(e){e.preventDefault();var b=f.querySelector('button[type=submit]'),m=document.getElementById('fj-status'),label=b.textContent;
-b.disabled=true;b.textContent='Sending…';m.className='';m.textContent='';
-fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'accept':'application/json'}}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});}).then(function(x){
-if(x.ok&&x.j&&x.j.ok){f.reset();m.className='fj-msg ok';m.textContent=x.j.message;if(window.turnstile)try{turnstile.reset();}catch(_){}}
-else{m.className='fj-msg err';m.textContent=(x.j&&x.j.error)||'We could not send your request. Please try again.';}
-}).catch(function(){m.className='fj-msg err';m.textContent='We could not send your request. Check your connection and try again.';}).then(function(){b.disabled=false;b.textContent=label;m.focus();});});
-})();`;
-
-const FAQ: [string, string][] = [
-  ["Can we use our existing WhatsApp Business number?", "Often, yes. During onboarding we check whether your number is eligible and how it is set up today, and we agree any switch with you before changing anything."],
-  ["Can buyers request different catalogues or collections?", "Yes. The enquiry flow lists your collections, so a buyer picks the one they want and your team sees that choice with the request."],
-  ["How are enquiries assigned to our sales team?", "Each enquiry is assigned to a salesperson using rules we agree with you before the show, for example by collection or region. Your team sees who owns each buyer and the follow-up status."],
-  ["What happens after the exhibition?", "For 30 days after the show you get follow-up reporting: enquiries received, who they were assigned to and the follow-up status your team recorded."],
-  ["Are WhatsApp messaging charges included?", "No. WhatsApp messaging charges are separate from the ₹35,000 exhibition fee."],
-  ["Can we use this across more than one exhibition?", "Yes. The fee is per exhibition, and the flow is set up for each show. If you want support through the year, ask about the Managed WhatsApp Sales Desk."],
-];
-
 jewellers.get("/for-jewellers", (c) => {
-  const ok = c.req.query("ok"), err = c.req.query("err");
-  const demoQr = qrSvg("Sample only. This demo QR is not a real contact.", 200);
+  const url = `${siteUrl(c)}/for-jewellers`;
+  const picked = DESIGNS.filter((d) => d[3]).length;
   return page(c, {
-    title: "Exhibition WhatsApp Follow-Up for Jewellers",
-    desc: "Capture catalogue requests, sample enquiries, and callbacks from your jewellery exhibition booth. Get a booth QR, WhatsApp workflow, and managed follow-up setup.",
+    title: "Exhibition follow-up for jewellers: what happens after a buyer leaves your booth",
+    desc: "A guide for jewellery manufacturers, wholesalers and exhibition teams: capture the exact designs a buyer picked, share a shortlist on WhatsApp, and give your sales team a clear next step.",
     path: "/for-jewellers",
-    jsonld: { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
+    jsonld: { "@context": "https://schema.org", "@type": "Article", headline: "What happens after a buyer leaves your booth?", description: "How jewellery businesses can follow up on exhibition enquiries: shortlist the exact designs, share them on WhatsApp, and track the next step.", author: { "@type": "Organization", name: c.env.BRAND_NAME }, publisher: { "@type": "Organization", name: c.env.BRAND_NAME }, mainEntityOfPage: url },
   }, (
     <main class="fj">
       <style>{raw(CSS)}</style>
       <section class="hero wrap" style="padding:0"><div class="fj-hero">
         <div>
-          <div class="eyebrow">Jewellery Sahi Hai for Jewellers</div>
-          <h1>Follow up with every buyer who visits your booth.</h1>
-          <p class="lead">Give buyers one QR code to request a catalogue, sample, or callback on WhatsApp. Give your sales team one place to see who asked, what they need, and who’s following up.</p>
-          <div class="fj-cta"><a class="btn" href="#enquiry">Book a Demo</a><a class="btn ghost" href="#workflow">See How It Works</a></div>
-          <p class="fj-note">Built for jewellery manufacturers, wholesalers, and exhibition teams.</p>
+          <div class="eyebrow">A guide for jewellery manufacturers, wholesalers, and exhibition teams.</div>
+          <h1>What happens after a buyer leaves your booth?</h1>
+          <p class="lead">Capture the exact designs they picked, send them a shortlist on WhatsApp, and give your sales team a clear next step.</p>
+          <div class="fj-cta"><a class="btn" href={EVERINTRO} rel="noopener">Explore Everintro for Jewellers</a><a class="btn ghost" href="#workflow">See the Booth Workflow</a></div>
         </div>
-        <div class="fj-prev" role="img" aria-label="Sample workflow: a demo booth QR code, a short WhatsApp conversation requesting a Temple Jewellery catalogue, and the lead assigned to a salesperson">
-          <div class="fj-prev-h"><span class="fj-tag">Sample workflow</span><span class="fj-fine">Illustration with fictional data</span></div>
-          <div class="fj-prev-g">
-            <div class="fj-qr" aria-hidden="true">{raw(demoQr)}<small>Demo QR only.<br />Not a contact.</small></div>
-            <div aria-hidden="true"><Chat f={FLOWS[0]} short /></div>
-          </div>
-          <div aria-hidden="true"><Lead f={FLOWS[0]} short /></div>
-        </div>
+        <blockquote class="fj-quote">“The buyer picked eight pieces. Do we know which pieces they wanted, who followed up, and what became an order?”<small>The question every owner asks a week after the show.</small></blockquote>
       </div></section>
 
       <section class="wrap" id="workflow" style="scroll-margin-top:80px">
-        <div class="eyebrow">How it works</div>
-        <h2 style="font-size:28px;margin-top:6px">From booth scan to sales follow-up</h2>
-        <p class="muted">Choose what the buyer asks for. The sample chat and the lead your team sees change together. This is a demonstration with fictional names; it does not send any message.</p>
-        <div class="fj-tabs" role="tablist" aria-label="Buyer request">{FLOWS.map((f, i) => <button type="button" role="tab" id={`fj-t-${f.id}`} aria-controls={`fj-p-${f.id}`} aria-selected={i === 0 ? "true" : "false"}>{f.tab}</button>)}</div>
-        {FLOWS.map((f) => (
-          <div class="fj-panel" role="tabpanel" id={`fj-p-${f.id}`} aria-labelledby={`fj-t-${f.id}`} tabindex={0}>
-            <div class="card"><b class="small">{f.tab}: sample chat</b><div style="margin-top:8px"><Chat f={f} /></div></div>
-            <div class="card"><b class="small">What your sales team sees</b><Lead f={f} /></div>
+        <div class="eyebrow">The booth workflow</div>
+        <h2 style="font-size:28px;margin-top:6px">One buyer, from counter to follow-up</h2>
+        <p class="muted">Take a busy day at a show such as IIJS. A retailer from Coimbatore spends twenty minutes at your counter and picks eight pieces. Here is what a clean follow-up looks like.</p>
+        <ol class="fj-steps">{STEPS.map(([h, p]) => <li><b>{h}</b>{p}</li>)}</ol>
+
+        <div class="fj-ex">
+          <div class="card">
+            <div class="row between"><span class="fj-tag">Example shortlist</span><span class="fj-fine">Illustration with fictional data</span></div>
+            <b style="display:block;margin-top:8px">Meenakshi Jewellers, Coimbatore</b>
+            <div class="small muted">{DESIGNS.length} designs shortlisted · {picked} selected for a quote</div>
+            <ul class="fj-grid">{DESIGNS.map(([code, name, wt, sel]) => <li class={sel ? "sel" : undefined}><div class="fj-ph" aria-hidden="true">💎</div><b>{code}</b><span>{name} · {wt}</span>{sel && <div><span class="fj-flag">Quote requested</span></div>}</li>)}</ul>
           </div>
-        ))}
-        <ol class="fj-steps" style="margin-top:18px">
-          <li>The buyer scans your booth QR and starts a WhatsApp chat.</li>
-          <li>They choose a catalogue, samples or a callback, and the collection they are interested in.</li>
-          <li>The flow asks for their business name and city.</li>
-          <li>The enquiry is assigned to a salesperson with the next action and a follow-up status.</li>
-        </ol>
+          <div class="card">
+            <span class="fj-tag">What the sales manager sees</span>
+            <dl class="fj-lead">
+              <div><dt>Buyer</dt><dd>Meenakshi Jewellers</dd></div>
+              <div><dt>Shortlisted</dt><dd>{DESIGNS.length} designs</dd></div>
+              <div><dt>Quote requested on</dt><dd>{DESIGNS.filter((d) => d[3]).map((d) => d[0]).join(", ")}</dd></div>
+              <div><dt>Salesperson</dt><dd>Kavya</dd></div>
+              <div><dt>Next follow-up</dt><dd>2 days after the show</dd></div>
+              <div><dt>Order outcome</dt><dd>Not recorded yet</dd></div>
+            </dl>
+            <p class="fj-fine" style="margin-top:10px">Names, codes and weights are made up for this example. The working product demo is on Everintro.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap fj-check">
+        <div class="eyebrow">Exhibition checklist</div>
+        <h2 style="font-size:28px;margin-top:6px">A checklist you can use at your next show</h2>
+        <p class="muted">You can run this with a notebook and a shared sheet. What matters is that every buyer leaves with a next step and one person owns it.</p>
+        <div class="grid g3" style="margin-top:12px">{CHECK.map(([h, items]) => <div class="card"><b>{h}</b><ul>{items.map((i) => <li>{i}</li>)}</ul></div>)}</div>
       </section>
 
       <section class="wrap">
-        <div class="eyebrow">What we set up for your exhibition</div>
-        <h2 style="font-size:28px;margin-top:6px">Ready before your first buyer walks in</h2>
-        <div class="grid g3" style="margin-top:14px">
-          {[["Booth QR and enquiry flow", "A booth QR code and a WhatsApp enquiry flow tailored to your collections."], ["Three request types", "Catalogue, sample, and callback requests captured in one place."], ["Buyer details", "Buyer details and collection interests your sales team can act on."], ["Assignment and status", "Each enquiry assigned to a salesperson, with a follow-up status."], ["Staff training", "Training for your booth staff before the show."], ["30 days of reporting", "Follow-up reporting for 30 days: incoming enquiries, assignments, and recorded follow-up status."]].map(([h, p]) => <div class="card"><b>{h}</b><p class="small muted" style="margin:6px 0 0">{p}</p></div>)}
-        </div>
-        <p class="small muted" style="margin-top:12px">Approved follow-up messages can be configured where appropriate, based on the buyer’s opt-in and applicable WhatsApp requirements. Pricing, stock, and lead-time commitments stay with your own team.</p>
-      </section>
-
-      <section class="wrap" id="pricing" style="scroll-margin-top:80px">
-        <div class="card fj-price">
-          <div class="eyebrow">Pricing</div>
-          <h2 style="font-size:24px;margin:6px 0">Exhibition Follow-up</h2>
-          <div class="amt">₹35,000</div><div class="muted">per exhibition</div>
-          <p style="margin:14px 0">Includes the booth QR, WhatsApp enquiry flow, lead routing, staff training, and 30 days of follow-up reporting. WhatsApp messaging charges are separate.</p>
-          <a class="btn" href="#enquiry">Plan My Exhibition Setup</a>
-        </div>
-        <p class="small muted center" style="margin-top:12px">Need support throughout the year? Ask about the Managed WhatsApp Sales Desk from ₹12,500/month.</p>
-      </section>
-
-      <section class="wrap" id="enquiry" style="scroll-margin-top:80px">
-        <div class="fj-form">
-          <div class="eyebrow">Book a demo</div>
-          <h2 style="font-size:28px;margin:6px 0 12px">Tell us about your next exhibition</h2>
-          <div id="fj-status" tabindex={-1} role="status" aria-live="polite" class={ok ? "fj-msg ok" : err ? "fj-msg err" : ""}>{ok || err || ""}</div>
-          <form class="card" id="fj-form" method="post" action="/for-jewellers">
-            <div class="grid g2">
-              <label>Name<input name="name" required maxlength={80} autocomplete="name" /></label>
-              <label>Company name<input name="company" required maxlength={120} autocomplete="organization" /></label>
-              <label>WhatsApp number<input name="phone" type="tel" required maxlength={16} inputmode="tel" autocomplete="tel" placeholder="10-digit mobile number" /></label>
-              <label>Exhibition name and city<input name="event" required maxlength={120} placeholder="e.g. your next trade show, Mumbai" /></label>
-              <label>Event date or month (optional)<input name="event_when" maxlength={40} /></label>
-              <label>Main requirement<select name="need" required>{NEEDS.map((n) => <option value={n} selected={n === "All three"}>{n}</option>)}</select></label>
-            </div>
-            <label class="fj-consent"><input type="checkbox" name="consent" value="yes" required /><span>I agree to be contacted by Jewellery Sahi Hai and its delivery partner Bapna Digital about this enquiry.</span></label>
-            <input name="website" tabindex={-1} autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
-            <Turnstile c={c} />
-            <button class="btn" type="submit">Request a Demo</button>
-            <p class="tiny muted" style="margin-top:8px">We use these details only to reply to this enquiry. See our <a class="gold" href="/privacy">privacy page</a>.</p>
-          </form>
-        </div>
-      </section>
-
-      <section class="wrap">
-        <h2 style="font-size:24px;margin-bottom:10px">Questions jewellers ask</h2>
-        {FAQ.map(([q, a]) => <details class="card" style="margin-bottom:8px"><summary><b>{q}</b></summary><p class="small" style="margin:8px 0 0">{a}</p></details>)}
+        <div class="eyebrow">The tool</div>
+        <h2 style="font-size:28px;margin-top:6px">What Everintro brings together</h2>
+        <p class="muted">Everintro for Jewellers puts the pieces of this workflow in one place. Salespeople share shortlist links through the WhatsApp they already use.</p>
+        <div class="grid g3" style="margin-top:12px">{PARTS.map(([h, p]) => <div class="card"><b>{h}</b><p class="small muted" style="margin:6px 0 0">{p}</p></div>)}</div>
+        <p class="small muted" style="margin-top:12px">Jewellery Sahi Hai publishes this guide. Everintro is the product: demos, the current offer and signup are on its website. <a class="gold" href={EVERINTRO} rel="noopener">See Everintro for Jewellers →</a></p>
       </section>
 
       <section class="wrap"><div class="band">
-        <h2 style="font-size:26px">Give every booth enquiry a clear next step.</h2>
-        <p style="margin:14px 0"><a class="btn" href="#enquiry">Book a Demo</a></p>
-        <p class="small muted">Jewellery Sahi Hai for Jewellers · Service delivery by Bapna Digital.</p>
+        <h2 style="font-size:26px">Try the workflow with your own catalogue.</h2>
+        <p style="margin:14px 0"><a class="btn" href={EVERINTRO} rel="noopener">Book a Demo With Everintro</a></p>
+        <p class="small muted">Demos and pricing are handled by Everintro.</p>
       </div></section>
-      <div class="fj-sticky"><a class="btn" href="#enquiry">Book a Demo</a></div>
-      <script>{raw(JS)}</script>
+      <div class="fj-sticky"><a class="btn" href={EVERINTRO} rel="noopener">Explore Everintro for Jewellers</a></div>
     </main>
   ));
-});
-
-jewellers.post("/for-jewellers", async (c) => {
-  const wantsJson = (c.req.header("accept") ?? "").includes("application/json");
-  const done = "Thank you. We have your request and will contact you on WhatsApp about a demo.";
-  const reply = (ok: boolean, msg: string, status: 200 | 400 | 429 = ok ? 200 : 400) =>
-    wantsJson ? c.json(ok ? { ok: true, message: msg } : { ok: false, error: msg }, status) : c.redirect(`/for-jewellers?${ok ? "ok" : "err"}=${encodeURIComponent(msg)}#enquiry`, 303);
-  const f = await c.req.parseBody();
-  const s = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
-  if (s(f.website, 10)) return reply(true, done); // honeypot: pretend, store nothing
-  const name = s(f.name, 80), company = s(f.company, 120), phone = s(f.phone, 16).replace(/[^\d+]/g, ""), event = s(f.event, 120), when = s(f.event_when, 40), need = s(f.need, 30);
-  const digits = phone.replace(/\D/g, "");
-  if (name.length < 2) return reply(false, "Please enter your name");
-  if (company.length < 2) return reply(false, "Please enter your company name");
-  if (digits.length < 10 || digits.length > 13) return reply(false, "Please enter a valid WhatsApp number");
-  if (event.length < 3) return reply(false, "Please enter the exhibition name and city");
-  if (!(NEEDS as readonly string[]).includes(need)) return reply(false, "Please choose your main requirement");
-  if (f.consent !== "yes") return reply(false, "Please tick the box to agree to be contacted about this enquiry");
-  if (/https?:\/\/|www\./i.test(name + company + event + when)) return reply(false, "Please remove web links from the form");
-  if (!(await humanOk(c, f))) return reply(false, BOT_MSG);
-  if (!(await allow(c.env, `fj:${clientIp(c)}`, 3, 86400))) return reply(false, "You have already sent a few requests today. Please try again tomorrow.", 429);
-  await c.env.DB.prepare(`INSERT INTO service_leads (name, company, phone, event, event_when, need, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(name, company, phone, event, when || null, need, now()).run();
-  return reply(true, done);
 });
