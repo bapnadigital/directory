@@ -38,6 +38,7 @@ admin.get("/", async (c) => {
   const events = (await db.prepare(`SELECT id, title, city, starts_on FROM events ORDER BY starts_on DESC LIMIT 60`).all<{ id: number; title: string; city: string | null; starts_on: string }>()).results;
   const viewers = (await db.prepare(`SELECT u.name, u.email, count(*) AS n, (SELECT count(*) FROM reveals r2 WHERE r2.user_id = u.id) AS total FROM reveals r JOIN users u ON u.id = r.user_id WHERE r.day = ? GROUP BY u.id ORDER BY n DESC LIMIT 10`).bind(today()).all<{ name: string; email: string; n: number; total: number }>()).results;
   const adLeads = (await db.prepare(`SELECT name, business, phone, email, message, created_at FROM ad_leads ORDER BY created_at DESC LIMIT 20`).all<{ name: string; business: string; phone: string; email: string | null; message: string | null; created_at: number }>()).results;
+  const demoLeads = (await db.prepare(`SELECT name, company, phone, event, event_when, need, created_at FROM service_leads ORDER BY created_at DESC LIMIT 30`).all<{ name: string; company: string; phone: string; event: string; event_when: string | null; need: string; created_at: number }>()).results;
   const lq = String(c.req.query("lq") ?? "").trim().slice(0, 80);
   const found = lq.length >= 3 ? (await db.prepare(`SELECT b.id, b.slug, b.name, b.city, b.source, b.plan, u.email AS owner, EXISTS (SELECT 1 FROM private_contacts p WHERE p.business_id = b.id) AS has_contact FROM businesses b LEFT JOIN users u ON u.id = b.owner_id WHERE b.name LIKE ?1 OR b.gst = ?2 OR b.slug = ?3 ORDER BY (b.owner_id IS NOT NULL) DESC, b.name LIMIT 15`).bind(`%${lq}%`, lq.toUpperCase(), lq.toLowerCase().replace(/^.*\/b\//, "")).all<{ id: number; slug: string; name: string; city: string | null; source: string; plan: string; owner: string | null; has_contact: number }>()).results : [];
   const revs = (await db.prepare(`SELECT r.id, r.rating, r.body, r.status, r.created_at, b.name AS bname, b.slug, u.name AS uname FROM reviews r JOIN businesses b ON b.id = r.business_id JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 20`).all<{ id: number; rating: number; body: string | null; status: string; created_at: number; bname: string; slug: string; uname: string }>()).results;
@@ -58,7 +59,7 @@ admin.get("/", async (c) => {
         {([["Businesses", biz?.n], ["Claimed", claimed?.n], ["Members", users?.n], ["Premium", premium?.n], ["Enquiries", enq?.n]] as const).map(([l, n]) => <div class="card stat"><b>{(n ?? 0).toLocaleString("en-IN")}</b><span class="small muted">{l}</span></div>)}
       </div>
 
-      <nav class="row" style="gap:6px;margin:14px 0 0" aria-label="Admin sections">{[["claims", "Claims"], ["payments", "Membership"], ["reports", "Reports"], ["views", "Contact views"], ["board", "Trade board"], ["events", "Events"], ["adleads", "Ad enquiries"], ["listings", "Find a listing"], ["visitors", "Visitors"], ["invites", "Claim invites"], ["reviews", "Reviews"], ["banners", "Banners"]].map(([i, l]) => <a class="badge" href={`#${i}`}>{l}</a>)}</nav>
+      <nav class="row" style="gap:6px;margin:14px 0 0" aria-label="Admin sections">{[["claims", "Claims"], ["payments", "Membership"], ["reports", "Reports"], ["views", "Contact views"], ["board", "Trade board"], ["events", "Events"], ["adleads", "Ad enquiries"], ["demos", "Demo requests"], ["listings", "Find a listing"], ["visitors", "Visitors"], ["invites", "Claim invites"], ["reviews", "Reviews"], ["banners", "Banners"]].map(([i, l]) => <a class="badge" href={`#${i}`}>{l}</a>)}</nav>
 
       <section id="claims"><h2 style="font-size:20px;margin-bottom:10px">Claims to review ({claims.results.length})</h2>
         {claims.results.length === 0 ? <div class="card muted small">Nothing waiting.</div> : <div class="card"><table><tr><th>Business</th><th>Claimed by</th><th>Details</th><th></th></tr>
@@ -132,6 +133,11 @@ admin.get("/", async (c) => {
         <h2 style="font-size:20px;margin-bottom:10px">Advertising enquiries ({adLeads.length})</h2>
         {adLeads.length === 0 ? <div class="card small muted">None yet. They come from the public Advertise page.</div> : <div class="card"><table><tr><th>Business</th><th>Contact</th><th>Message</th></tr>
           {adLeads.map((a) => <tr><td>{a.business}<div class="tiny muted">{when(a.created_at)}</div></td><td>{a.name}<div class="tiny muted">{a.phone}{a.email ? ` · ${a.email}` : ""}</div></td><td class="small" style="white-space:normal">{a.message}</td></tr>)}</table></div>}
+      </section>
+      <section id="demos">
+        <h2 style="font-size:20px;margin-bottom:10px">Demo requests: For Jewellers ({demoLeads.length})</h2>
+        {demoLeads.length === 0 ? <div class="card small muted">None yet. They come from the For Jewellers page.</div> : <div class="card"><table><tr><th>Company</th><th>Contact</th><th>Exhibition</th><th>Needs</th></tr>
+          {demoLeads.map((a) => <tr><td>{a.company}<div class="tiny muted">{when(a.created_at)}</div></td><td>{a.name}<div class="tiny muted"><a class="gold" href={`https://wa.me/${a.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`} target="_blank" rel="noopener">{a.phone}</a></div></td><td class="small" style="white-space:normal">{a.event}{a.event_when ? ` · ${a.event_when}` : ""}</td><td class="small">{a.need}</td></tr>)}</table></div>}
       </section>
       <section id="listings">
         <h2 style="font-size:20px;margin-bottom:10px">Find and manage a listing</h2>

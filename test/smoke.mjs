@@ -163,5 +163,13 @@ r = await anon("/b/test-gold-jewellers/rate-board"); ok("rate board for claimed 
 r = await anon("/b/sparkle-diam/rate-board"); ok("no rate board for unclaimed listing", r.status === 404);
 r = await anon("/directory?gstok=1"); ok("GSTIN filter", r.status === 200);
 r = await adminC("/admin"); ok("admin visitors section", r.text.includes("Visitors, last 7 days"));
+r = await anon("/for-jewellers"); ok("for-jewellers page", r.status === 200 && (r.text.match(/<h1/g) || []).length === 1 && r.text.includes("Follow up with every buyer who visits your booth.") && r.text.includes("₹35,000") && r.text.includes('role="tablist"'));
+r = await anon("/"); ok("nav has For Jewellers link", r.text.includes('href="/for-jewellers"'));
+const fjForm = { name: "Test Owner", company: "Test Jewels", phone: "9844444444", event: "Test Expo, Mumbai", event_when: "January", need: "All three", consent: "yes" };
+r = await anon("/for-jewellers", { method: "POST", form: { ...fjForm, consent: "" } }); ok("demo request needs consent", r.loc.includes("err="));
+r = await anon("/for-jewellers", { method: "POST", form: { ...fjForm, phone: "123" } }); ok("demo request validates number", r.loc.includes("err="));
+r = await anon("/for-jewellers", { method: "POST", form: { ...fjForm, need: "Everything" } }); ok("demo request validates requirement", r.loc.includes("err="));
+r = await anon("/for-jewellers", { method: "POST", form: fjForm }); ok("demo request accepted", r.loc.includes("ok="));
+r = await adminC("/admin"); ok("demo request reaches admin", r.text.includes("Test Jewels") && r.text.includes("Test Expo, Mumbai"));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -62,6 +62,7 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
                 <a href="/requirements" class="hide-sm">Trade board</a>
                 <a href="/cities" class="hide-sm">Cities</a>
                 <a href="/pricing" class="hide-sm">Membership</a>
+                <a href="/for-jewellers" class="hide-sm">For Jewellers</a>
                 {user ? <a href="/saved" class="small only-wide" title="Saved listings">★ Saved</a> : null}
                 {user ? <a href="/dashboard" class="btn sm">Dashboard</a> : <a href="/login" class="btn sm">Sign in</a>}
               </nav>
@@ -69,7 +70,7 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
           </header>
         )}
         {!o.bare && (
-          <nav class="subnav"><a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/categories">Categories</a><a href="/pricing">Membership</a></nav>
+          <nav class="subnav"><a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/categories">Categories</a><a href="/pricing">Membership</a><a href="/for-jewellers">For Jewellers</a></nav>
         )}
         {body}
         {!o.bare && (
