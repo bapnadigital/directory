@@ -46,6 +46,7 @@ admin.get("/", async (c) => {
   const topCities = (await db.prepare(`SELECT coalesce(b.city, '—') AS k, sum(s.views) AS n FROM stats_daily s JOIN businesses b ON b.id = s.business_id WHERE s.day >= date('now', '+330 minutes', '-6 days') GROUP BY b.city ORDER BY n DESC LIMIT 8`).all<{ k: string; n: number }>()).results;
   const topBiz = (await db.prepare(`SELECT b.name AS k, b.slug, sum(s.views) AS n FROM stats_daily s JOIN businesses b ON b.id = s.business_id WHERE s.day >= date('now', '+330 minutes', '-6 days') GROUP BY s.business_id ORDER BY n DESC LIMIT 8`).all<{ k: string; slug: string; n: number }>()).results;
   const visits7 = (await db.prepare(`SELECT day, sum(views) AS n FROM stats_daily WHERE day >= date('now', '+330 minutes', '-6 days') GROUP BY day ORDER BY day`).all<{ day: string; n: number }>()).results;
+  const srcRows = (await db.prepare(`SELECT src, sum(views) AS n, sum(CASE WHEN day >= date('now', '+330 minutes', '-6 days') THEN views ELSE 0 END) AS n7 FROM stats_src GROUP BY src ORDER BY n DESC`).all<{ src: string; n: number; n7: number }>()).results;
   const heldEnq = await db.prepare(`SELECT count(*) AS n FROM enquiries e JOIN businesses b ON b.id = e.business_id WHERE b.owner_id IS NULL`).first<{ n: number }>();
   const sample = inviteText(c.env.BRAND_NAME, siteUrl(c), "Your Business Name", "your-business", `${siteUrl(c)}/optout?e=...`);
   const reqs = (await db.prepare(`SELECT id, title, city, name, phone, status, views, created_at, kind FROM requests ORDER BY created_at DESC LIMIT 30`).all<{ id: number; title: string; city: string | null; name: string; phone: string; status: string; views: number; created_at: number }>()).results;
@@ -157,6 +158,9 @@ admin.get("/", async (c) => {
         <h2 style="font-size:20px;margin-bottom:10px">Visitors, last 7 days</h2>
         <div class="card">
           <p class="small muted">Listing page visits by people. Search-engine robots are not counted. {heldEnq?.n ?? 0} enquiries are being held for unclaimed listings.</p>
+          <b class="small">Arrivals by source (whole site)</b>
+          {srcRows.length === 0 ? <p class="small muted">Counting has just started.</p> : <table><tr><th>Source</th><th>Last 7 days</th><th>Since counting began</th></tr>{srcRows.map((r) => <tr><td>{r.src === "google" ? "Google search (organic)" : r.src === "direct" ? "Direct or app (no referrer)" : r.src[0]!.toUpperCase() + r.src.slice(1)}</td><td>{r.n7}</td><td>{r.n}</td></tr>)}</table>}
+          <p class="tiny muted" style="margin:6px 0 12px">One count per arrival from outside the site. Robots are filtered by their browser signature, which is not perfect.</p>
           {visits7.length === 0 ? <p class="small muted">No visits recorded yet. Counting started when this section was added.</p> : (<>
             <div class="row small" style="gap:14px;margin:8px 0">{visits7.map((d) => <span><b>{d.n}</b><div class="tiny muted">{d.day.slice(5)}</div></span>)}</div>
             <div class="grid g2">

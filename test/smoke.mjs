@@ -166,5 +166,6 @@ r = await adminC("/admin"); ok("admin visitors section", r.text.includes("Visito
 r = await anon("/for-jewellers"); ok("for-jewellers guide", r.status === 200 && (r.text.match(/<h1/g) || []).length === 1 && r.text.includes("What happens after a buyer leaves your booth?") && r.text.includes("https://everintro.com/jewellers") && !r.text.includes("35,000") && !r.text.includes("<form class=\"card\""));
 r = await anon("/"); ok("nav has For Jewellers link", r.text.includes('href="/for-jewellers"'));
 r = await anon("/for-jewellers", { method: "POST", form: { name: "x" } }); ok("no local sales form endpoint", r.status === 404 || r.status === 405);
+r = await adminC("/admin"); ok("admin shows arrivals by source", r.text.includes("Arrivals by source"));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

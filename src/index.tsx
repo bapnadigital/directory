@@ -17,7 +17,7 @@ import { info } from "./routes/info";
 import { reviews } from "./routes/reviews";
 import { guides } from "./routes/guides";
 import { lang } from "./routes/lang";
-import { growth } from "./routes/growth";
+import { growth, isBot, today as statDay } from "./routes/growth";
 import { jewellers } from "./routes/jewellers";
 import { ads } from "./routes/ads";
 import { contact } from "./routes/contact";
@@ -41,6 +41,21 @@ const embeddable = secureHeaders({ xFrameOptions: false, referrerPolicy: "strict
 app.use("*", (c, next) => (c.req.path.startsWith("/widget/") ? embeddable(c, next) : guarded(c, next)));
 app.use("*", async (c, next) => { await ensureSchema(c.env); await next(); });
 app.use("*", sessionMiddleware);
+// Where visitors come from: page views by people (not robots), by day and source. No personal data is kept.
+app.use("*", async (c, next) => {
+  await next();
+  try {
+    if (c.req.method !== "GET" || c.res.status !== 200 || !(c.res.headers.get("content-type") ?? "").includes("text/html")) return;
+    const path = c.req.path;
+    if (/^\/(admin|dashboard|widget|api|img|go)\b/.test(path) || isBot(c.req.header("user-agent"))) return;
+    let host = "";
+    try { host = new URL(c.req.header("referer") ?? "").hostname.replace(/^www\./, ""); } catch { /* no referrer */ }
+    const own = new URL(c.req.url).hostname.replace(/^www\./, "");
+    if (host === own) return; // moving around inside the site is not a new arrival
+    const src = !host ? "direct" : /(^|\.)google\./.test(host) ? "google" : /bing\.com|duckduckgo\.com|yahoo\.|yandex\.|brave\.com/.test(host) ? "other search" : /whatsapp|wa\.me|facebook|instagram|t\.co$|twitter|x\.com$|linkedin|youtube|t\.me/.test(host) ? "social" : "other sites";
+    c.executionCtx.waitUntil(c.env.DB.prepare(`INSERT INTO stats_src (day, src, views) VALUES (?, ?, 1) ON CONFLICT (day, src) DO UPDATE SET views = views + 1`).bind(statDay(), src).run());
+  } catch { /* never break a page for a counter */ }
+});
 
 app.route("/", ratesApp);
 app.route("/", toolsApp);
