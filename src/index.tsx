@@ -5,6 +5,7 @@ import { type AppEnv, sessionMiddleware } from "./auth";
 import { type Env, ensureSchema, getMeta, now } from "./db";
 import { importBatch } from "./import";
 import { importJtBatch, tagAllied } from "./jt-import";
+import { importMemberContacts, importMembers, mergeDuplicates } from "./members";
 import { snapshotRates } from "./rates";
 import { ratesApp } from "./routes/rates";
 import { toolsApp } from "./routes/tools";
@@ -89,6 +90,9 @@ export default {
       try { await checkAlerts(env); } catch (e) { console.error("alerts", e); }
       try { await sendInvites(env); } catch (e) { console.error("invites", e); }
       try { await importJtBatch(env, 4); } catch (e) { console.error("jt import", e); }
+      try { await importMembers(env); } catch (e) { console.error("members", e); }
+      try { await importMemberContacts(env); } catch (e) { console.error("member contacts", e); }
+      try { await mergeDuplicates(env); } catch (e) { console.error("dedupe", e); }
       await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(now()).run();
     })());
   },

@@ -389,7 +389,10 @@ function ProductCard({ p, slug }: { p: Product; slug: string }) {
 pub.get("/b/:slug", async (c) => {
   const db = c.env.DB;
   const b = await loadBusiness(db, c.req.param("slug"));
-  if (!b) return c.notFound();
+  if (!b) {
+    const mv = await db.prepare(`SELECT new_slug FROM slug_redirects WHERE old_slug = ?`).bind(c.req.param("slug")).first<{ new_slug: string }>();
+    return mv ? c.redirect(`/b/${mv.new_slug}`, 301) : c.notFound();
+  }
   const [types, products, extras, productCount] = await Promise.all([
     db.prepare(`SELECT type FROM business_types WHERE business_id = ?`).bind(b.id).all<{ type: string }>(),
     db.prepare(`SELECT id,name,category,weight,purity,price,description,image_id FROM products WHERE business_id = ? AND active = 1 ORDER BY position, id LIMIT 6`).bind(b.id).all<Product>(),
@@ -529,7 +532,7 @@ pub.get("/b/:slug", async (c) => {
               )}
             </div>
           )}
-          {!claimed && b.source === "jt2023" && b.address && (
+          {!claimed && b.address && (
             <div class="card small"><b>Address</b><p class="muted" style="margin:2px 0;white-space:pre-line">{b.address}</p></div>
           )}
           <a class="tiny muted" href={`/b/${b.slug}/report`} rel="nofollow">{claimed ? "Not the real owner? Report this listing" : "Report or request removal"}</a>
@@ -630,7 +633,10 @@ pub.get("/b/:slug/catalogue", async (c) => {
 // ───────────────────────── Bio link ─────────────────────────
 pub.get("/bio/:slug", async (c) => {
   const b = await loadBusiness(c.env.DB, c.req.param("slug"));
-  if (!b) return c.notFound();
+  if (!b) {
+    const mv = await c.env.DB.prepare(`SELECT new_slug FROM slug_redirects WHERE old_slug = ?`).bind(c.req.param("slug")).first<{ new_slug: string }>();
+    return mv ? c.redirect(`/bio/${mv.new_slug}`, 301) : c.notFound();
+  }
   const [links, pc] = await Promise.all([
     c.env.DB.prepare(`SELECT id, title, url FROM links WHERE business_id = ? AND active = 1 ORDER BY position, id`).bind(b.id).all<LinkRow>(),
     c.env.DB.prepare(`SELECT count(*) AS n FROM products WHERE business_id = ? AND active = 1`).bind(b.id).first<{ n: number }>(),

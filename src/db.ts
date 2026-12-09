@@ -17,7 +17,7 @@ export type Env = {
   CASHFREE_ENV?: string;
 };
 
-const SCHEMA_VERSION = "19";
+const SCHEMA_VERSION = "20";
 
 const SCHEMA: string[] = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -121,6 +121,9 @@ const SCHEMA: string[] = [
   `CREATE TABLE IF NOT EXISTS stats_daily (day TEXT NOT NULL, business_id INTEGER NOT NULL, views INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, business_id))`,
   `CREATE TABLE IF NOT EXISTS stats_src (day TEXT NOT NULL, src TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, src))`,
   `CREATE TABLE IF NOT EXISTS rate_history (ts INTEGER PRIMARY KEY, gold995gst REAL, silver_gst REAL, gold_usd REAL, usd_inr REAL)`,
+  `CREATE TABLE IF NOT EXISTS member_map (m TEXT PRIMARY KEY, business_id INTEGER NOT NULL, is_new INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS slug_redirects (old_slug TEXT PRIMARY KEY, new_slug TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS merged_backup (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, city TEXT, city_slug TEXT, address TEXT, state TEXT, source TEXT, views INTEGER, created_at INTEGER, into_id INTEGER, merged_at INTEGER)`,
 ];
 
 const ALTERS = [`ALTER TABLE businesses ADD COLUMN state TEXT`, `ALTER TABLE users ADD COLUMN digest_off INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'buy'`, `ALTER TABLE businesses ADD COLUMN rating_avg REAL`, `ALTER TABLE businesses ADD COLUMN rating_count INTEGER NOT NULL DEFAULT 0`];
