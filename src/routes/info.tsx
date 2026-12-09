@@ -50,7 +50,7 @@ info.get("/privacy", (c) => page(c, { title: "Privacy", path: "/privacy" }, doc(
   ["Emails", <p>We email owners about enquiries and claims, and a weekly summary of new trade board posts. Every weekly email has an unsubscribe link.</p>],
   ["Rate emails and alerts", <p>If you ask for the daily rate email we store your email address and send it only after you confirm by link. Every email has a one-click stop link. Rate alerts are sent to your account email once, when your target is crossed.</p>],
   ["Reviews and saved listings", <p>A review is shown publicly with your first name. Your saved listings are private to you.</p>],
-  ["Cookies", <p>We use one sign-in cookie to keep you logged in. We do not use advertising trackers. Sponsored banners count views and clicks without identifying you.</p>],
+  ["Cookies", <p>We use one sign-in cookie to keep you logged in. We do not use advertising trackers. Sponsored banners count views and clicks without identifying you. To understand how the site is used we run Google Analytics on public pages and Microsoft Clarity for visitors who are not signed in; both set their own cookies and record pages viewed, device type and approximate location. Clarity may record how a visit moves through a page, with typed text masked. Neither runs on the dashboard or admin pages.</p>],
   ["Correction and removal", <p>If you are the owner of a listed business and want a detail corrected or the listing or its contact details removed, use the "Report or request removal" link on the listing, or claim the listing and edit it yourself. We act on genuine requests.</p>],
 ])));
 
