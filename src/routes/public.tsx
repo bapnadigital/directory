@@ -13,6 +13,7 @@ import { GUIDES } from "./guides";
 import { ReviewsBlock, isSaved, loadReviews } from "./reviews";
 import { sendMail } from "../mail";
 import { LatestNews, LatestRequests } from "./market";
+import { Festive, festiveMode } from "../festive";
 import { TOOLS } from "./tools";
 import { DAILY_REVEALS, hasReveal, isPaidMember, revealsToday } from "./contact";
 import { CITIES, STATES, THEMES, TRADE_TYPES, findCity, findState, findType, initials, safeUrl, waNumber } from "../content";
@@ -86,6 +87,7 @@ pub.get("/", async (c) => {
   const { featured, latest, total } = homeCache;
   const n = total?.n ?? 0;
   const brand = c.env.BRAND_NAME;
+  const fest = festiveMode();
   return page(c, {
     title: `${brand} — Find & verify jewellers across India`,
     desc: "India's jewellery trade directory: find manufacturers, wholesalers, retailers and bullion dealers by city. View catalogues, send enquiries and order on WhatsApp.",
@@ -94,6 +96,7 @@ pub.get("/", async (c) => {
   }, (
     <main>
       <section class="hero wrap">
+        {fest && <Festive mode={fest} />}
         <div class="eyebrow">India's jewellery, bullion and allied trade directory</div>
         <h1 style="margin-top:14px">Find the right jeweller<br /><em>before you deal.</em></h1>
         <p class="muted" style="max-width:560px;margin:16px auto 0">
