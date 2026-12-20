@@ -80,3 +80,31 @@ export const STATES = [
 ].map(([code, label]) => ({ code, label, slug: label.toLowerCase().replace(/[^a-z]+/g, "-") }));
 export const findState = (slug?: string | null) => STATES.find((s) => s.slug === slug);
 export const stateFromGst = (gst?: string | null) => STATES.find((s) => s.code === (gst ?? "").slice(0, 2))?.label ?? null;
+
+/** Trade-directory names arrive in capitals with stray spaces ("A.L. DIAMONDS  MANUFACTURING"). Tidy them for titles and headings. */
+const KEEP_UPPER = new Set(["LLP", "HUF", "UK", "USA", "UAE", "II", "III", "IV", "CAD", "BIS", "GST", "OPC"]);
+const SMALL = new Set(["and", "of", "the", "for", "&"]);
+export function tidyName(raw: string): string {
+  const s = raw.replace(/\s+/g, " ").replace(/\s+([,.)])/g, "$1").replace(/,+$/, "").trim();
+  const letters = s.replace(/[^A-Za-z]/g, "");
+  const upper = letters.replace(/[^A-Z]/g, "").length;
+  if (!letters || upper / letters.length < 0.8) return s; // already mixed case: leave as written
+  return s.split(" ").map((w, i) => {
+    const bare = w.replace(/[^A-Za-z]/g, "");
+    if (KEEP_UPPER.has(bare)) return w;
+    if (/^([A-Za-z]\.){1,4}[A-Za-z]?\.?$/.test(w)) return w.toUpperCase(); // initials like A.L. or S.K.
+    const lw = w.toLowerCase();
+    if (i > 0 && SMALL.has(lw)) return lw;
+    return lw.replace(/(^|[(\-/&'])([a-z])/g, (_m, p, ch) => p + ch.toUpperCase());
+  }).join(" ");
+}
+export const tidyCity = (s?: string | null) => (s ? s.replace(/\s+/g, " ").replace(/[,\s]+$/, "").trim() : "");
+
+/** A short locality from a free-text address ("..., Bada Bazar, Indore ...") or "" when none is usable. */
+export function locality(address: string | null | undefined, city: string): string {
+  if (!address) return "";
+  const parts = address.split(/[,\n]/).map((p) => p.replace(/[-:]?\s*(pin\s*:?)?\s*\d{6}\b.*/i, "").trim()).filter(Boolean);
+  const cityL = city.toLowerCase();
+  const usable = parts.filter((p) => p.length >= 4 && p.length <= 28 && !/\d/.test(p) && p.toLowerCase() !== cityL && !/^(india|maharashtra|gujarat|karnataka|tamil nadu|kerala|rajasthan|madhya ?pradesh|chhattisgarh|telangana|andhra pradesh|west bengal|uttar pradesh|delhi|punjab|haryana|odisha|bihar|goa)$/i.test(p) && !/\b(floor|shop|building|bldg|no\.?|plot|room|flat|office)\b/i.test(p));
+  return usable.length ? tidyName(usable[usable.length - 1]) : "";
+}

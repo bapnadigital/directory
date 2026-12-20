@@ -16,7 +16,7 @@ import { LatestNews, LatestRequests } from "./market";
 import { Festive, festiveMode } from "../festive";
 import { TOOLS } from "./tools";
 import { DAILY_REVEALS, hasReveal, isPaidMember, revealsToday } from "./contact";
-import { CITIES, STATES, THEMES, TRADE_TYPES, findCity, findState, findType, initials, safeUrl, waNumber } from "../content";
+import { CITIES, STATES, THEMES, TRADE_TYPES, findCity, findState, findType, initials, locality, safeUrl, tidyCity, tidyName, waNumber } from "../content";
 import { BizCard, type Card, Field, Flash, page, siteUrl } from "../ui";
 
 export const pub = new Hono<AppEnv>();
@@ -429,9 +429,18 @@ pub.get("/b/:slug", async (c) => {
   const err = c.req.query("err");
   const productId = c.req.query("product");
 
+  // Search-friendly naming: tidy capitals and stray spaces, and tell same-name businesses in one city apart.
+  const name = tidyName(b.name);
+  const city = tidyCity(b.city);
+  const sameName = city ? ((await db.prepare(`SELECT count(*) AS n FROM businesses WHERE name = ? AND city = ?`).bind(b.name, b.city).first<{ n: number }>())?.n ?? 1) : 1;
+  const typeLabels: string[] = types.results.map((t): string => findType(t.type)?.label ?? "").filter(Boolean);
+  const area = locality(b.address, city);
+  const tag = sameName > 1 ? (area ? `${area}, ${city}` : `${city} · GSTIN ${b.gst ?? b.slug}`) : city;
+  const facts = autoAbout(b, name, city, typeLabels, claimed);
+
   return page(c, {
-    title: `${b.name}${b.city ? ` — ${b.city}` : ""}`,
-    desc: (b.about || `${b.name} is a jewellery business${b.city ? ` in ${b.city}` : ""}. View details, catalogue and contact options.`).slice(0, 160),
+    title: `${name}${tag ? `, ${tag}` : ""}`,
+    desc: (b.about || facts.desc).replace(/\s+/g, " ").slice(0, 160),
     path: `/b/${b.slug}`,
     jsonld: { "@context": "https://schema.org", "@type": "JewelryStore", name: b.name, url,
       address: { "@type": "PostalAddress", addressLocality: b.city ?? undefined, streetAddress: claimed ? b.address ?? undefined : undefined, addressCountry: "IN" },
@@ -451,7 +460,7 @@ pub.get("/b/:slug", async (c) => {
         <div class="row" style="align-items:flex-start;gap:18px">
           <div class="biz" style="width:96px;flex:none"><div class="top" style="margin:0;height:96px;border-radius:20px">{b.logo_image ? <img src={`/img/${b.logo_image}`} alt="" /> : initials(b.name)}</div></div>
           <div style="flex:1;min-width:220px">
-            <h1 style="font-size:28px">{b.name}</h1>
+            <h1 style="font-size:28px">{name}</h1>
             <div class="muted small" style="margin-top:4px">📍 {b.city || "India"}{b.state && b.state !== b.city ? `, ${b.state}` : ""}{b.gst ? <> · GSTIN <span style="font-family:monospace">{b.gst}</span></> : null}</div>
             <div class="row" style="margin-top:10px;gap:6px">
               {rev && rev.count > 0 && <a class="badge soft" href="#reviews">★ {rev.avg.toFixed(1)} ({rev.count})</a>}
@@ -478,7 +487,13 @@ pub.get("/b/:slug", async (c) => {
 
       <div class="layout listing" style="margin-top:20px">
         <div class="stack">
-          {b.about && <div class="card"><h2 style="font-size:18px">About</h2><p class="small" style="white-space:pre-line">{b.about}</p></div>}
+          {b.about ? <div class="card"><h2 style="font-size:18px">About</h2><p class="small" style="white-space:pre-line">{b.about}</p></div> : (
+            <div class="card"><h2 style="font-size:18px">About {name}</h2>
+              {facts.paras.map((t) => <p class="small">{t}</p>)}
+              <h3 style="font-size:15px;margin-top:12px">Quick answers</h3>
+              {facts.faqs.map(([q, a]) => <details style="padding:6px 0;border-top:1px solid var(--border)"><summary>{q}</summary><p class="small muted">{a}</p></details>)}
+            </div>
+          )}
 
           {offers.length > 0 && (
             <div class="card" style="border-color:rgba(233,196,106,.45)"><h2 style="font-size:18px">Offers</h2>
@@ -767,3 +782,23 @@ pub.get("/sitemap/:file", async (c) => {
   const rows = await c.env.DB.prepare(`SELECT slug FROM businesses ORDER BY id LIMIT ? OFFSET ?`).bind(SM_CHUNK, (i - 1) * SM_CHUNK).all<{ slug: string }>();
   return xml(rows.results.map((r) => `/b/${r.slug}`));
 });
+
+
+/** Plain facts from the listing record, for listings the owner has not written up yet. Nothing here is invented. */
+function autoAbout(b: Business, name: string, city: string, types: string[], claimed: boolean) {
+  const where = city ? `${city}${b.state && b.state !== b.city ? `, ${b.state}` : ""}` : "India";
+  const kind = types.length ? types.map((t) => t.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1") : "jewellery trade";
+  const since = b.gst_since ? b.gst_since.slice(0, 4) : "";
+  const paras = [
+    `${name} is listed in the Jewellery Sahi Hai directory under ${kind} in ${where}.`,
+    b.gst ? `Its GST registration number is ${b.gst}${b.gst_status ? `, shown as ${b.gst_status.toLowerCase()}` : ""}${since ? `, registered since ${since}` : ""}. You can check any GSTIN yourself on the government GST portal before you trade.` : `No GST number is on record for this listing yet. Ask for the GSTIN and check it on the government GST portal before you trade.`,
+    claimed ? `The owner manages this listing and keeps the details up to date.` : `This listing comes from trade directory records and has not been claimed by its owner yet, so details such as phone numbers, address and products may be incomplete. Buyers can still send an enquiry below; it reaches the owner once they verify the listing.`,
+  ];
+  const faqs: [string, string][] = [
+    [`Where is ${name} located?`, `${name} is in ${where}.${b.address ? ` The address on record is ${b.address.replace(/\s+/g, " ").trim()}.` : ""}`],
+    [`Is ${name} GST registered?`, b.gst ? `Yes. The GSTIN on record is ${b.gst}${b.gst_status ? ` (${b.gst_status})` : ""}.` : `There is no GSTIN on record for this listing.`],
+    [`How do I contact ${name}?`, claimed ? `Use the WhatsApp, call or enquiry options on this page.` : `Send an enquiry from this page. Paid members can also view the contact details on record.`],
+  ];
+  const desc = `${name}, ${kind} in ${where}${b.gst ? `. GSTIN ${b.gst}` : ""}. View details, check GST and send an enquiry on Jewellery Sahi Hai.`;
+  return { paras, faqs, desc };
+}

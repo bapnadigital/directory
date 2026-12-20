@@ -18,7 +18,7 @@ const doc = (title: string, intro: string, sections: [string, Child][]) => (
   </main>
 );
 
-info.get("/about", (c) => page(c, { title: `About ${c.env.BRAND_NAME}`, desc: "An industry-neutral platform for India's jewellery, bullion and allied trade: directory, live rates, tools and buy requirements.", path: "/about" }, doc(
+info.get("/about", (c) => page(c, { title: `About ${c.env.BRAND_NAME}: India's jewellery trade directory`, desc: "An industry-neutral platform for India's jewellery, bullion and allied trade: directory, live rates, tools and buy requirements.", path: "/about" }, doc(
   `About ${c.env.BRAND_NAME}`,
   "An industry-neutral platform for India's jewellery, bullion and allied trade.",
   [

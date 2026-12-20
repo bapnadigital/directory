@@ -1,5 +1,5 @@
 /** @jsxImportSource hono/jsx */
-import { raw } from "hono/html";
+import { html, raw } from "hono/html";
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { AppEnv } from "./auth";
@@ -24,8 +24,10 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
   const brand = c.env.BRAND_NAME || "Directory";
   const user = c.get("user");
   const canonical = o.path ? `${siteUrl(c)}${o.path}` : undefined;
-  const fullTitle = o.title.includes(brand) ? o.title : `${o.title} | ${brand}`;
-  return c.html(
+  const t = o.title.replace(/\s+/g, " ").trim();
+  // Keep titles inside what search results show (about 60 characters): drop the brand suffix when it would push past that.
+  const fullTitle = t.includes(brand) || t.length + brand.length + 3 > 62 ? t : `${t} | ${brand}`;
+  return c.html(html`<!DOCTYPE html>${
     <html lang="en-IN">
       <head>
         <meta charset="utf-8" />
@@ -93,8 +95,8 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
         <script src="/app.js?v=5" defer></script>
         <script src="/tools.js?v=5" defer></script>
       </body>
-    </html>,
-  );
+    </html>
+  }`);
 }
 
 export type Card = Pick<Business, "id" | "slug" | "name" | "city" | "owner_id" | "plan" | "plan_expires" | "logo_image" | "gst"> & { gst_status?: string | null; types?: string | null; rating_avg?: number | null; rating_count?: number | null };
