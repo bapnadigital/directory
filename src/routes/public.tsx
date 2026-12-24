@@ -452,7 +452,7 @@ pub.get("/b/:slug", async (c) => {
         <div class="card claimbar" style="margin-bottom:12px">
           <div class="row between" style="gap:12px">
             <div><b>Is this your business?</b><div class="small muted">{waiting > 0 ? `${waiting} buyer ${waiting === 1 ? "enquiry is" : "enquiries are"} waiting for you. ` : ""}Claim it free in two minutes to correct details, add your catalogue and receive enquiries.</div></div>
-            <a class="btn" href={me ? `/dashboard/claim?b=${b.slug}` : `/signup?next=${encodeURIComponent(`/dashboard/claim?b=${b.slug}`)}`}>Claim this listing</a>
+            <a class="btn" rel="nofollow" href={me ? `/dashboard/claim?b=${b.slug}` : `/signup?next=${encodeURIComponent(`/dashboard/claim?b=${b.slug}`)}`}>Claim this listing</a>
           </div>
         </div>
       )}
@@ -478,7 +478,7 @@ pub.get("/b/:slug", async (c) => {
           {web && <a class="btn ghost sm" href={web} rel="nofollow noopener" target="_blank">Website</a>}
           <a class="btn ghost sm" href={maps} rel="nofollow noopener" target="_blank">Map</a>
           <a class="btn ghost sm" href={`/bio/${b.slug}`}>Bio link</a>
-          <a class="btn ghost sm" href={`/b/${b.slug}/qr.svg`} target="_blank">QR code</a>
+          <a class="btn ghost sm" rel="nofollow" href={`/b/${b.slug}/qr.svg`} target="_blank">QR code</a>
           <a class="btn ghost sm" href={`https://wa.me/?text=${encodeURIComponent(`${b.name}${b.city ? `, ${b.city}` : ""}\n${url}`)}`} target="_blank" rel="noopener">Share</a>
           <form method="post" action={`/b/${b.slug}/save`} style="display:inline"><button class="btn ghost sm" type="submit">{saved ? "★ Saved" : "☆ Save"}</button></form>
           <button class="btn ghost sm" data-copy={url}>Copy link</button>
@@ -544,7 +544,7 @@ pub.get("/b/:slug", async (c) => {
                   {paid ? (
                     <form method="post" action={`/b/${b.slug}/contact`}><button class="btn block" type="submit">Show contact</button><p class="tiny muted center">{usedToday} of {DAILY_REVEALS} used today.</p></form>
                   ) : (
-                    <a class="btn block" href={viewer ? "/pricing?need=contact" : `/login?next=${encodeURIComponent(`/b/${b.slug}`)}`}>🔒 {viewer ? "Upgrade to view" : "Sign in to view"}</a>
+                    <a class="btn block" rel="nofollow" href={viewer ? "/pricing?need=contact" : `/login?next=${encodeURIComponent(`/b/${b.slug}`)}`}>🔒 {viewer ? "Upgrade to view" : "Sign in to view"}</a>
                   )}
                 </div>
               )}
@@ -674,7 +674,7 @@ pub.get("/bio/:slug", async (c) => {
       {(pc?.n ?? 0) > 0 && <a class="lnk" style={btn} href={`/b/${b.slug}/catalogue`}>💍 View catalogue ({pc!.n})</a>}
       {links.results.map((l) => <a class="lnk" style={btn} href={`/go/l/${l.id}`} rel="nofollow">{l.title}</a>)}
       {claimed && b.phone && <a class="lnk" style={btn} href={`tel:${b.phone.replace(/[^\d+]/g, "")}`}>📞 Call</a>}
-      <a class="lnk" style={btn} href={`/b/${b.slug}/vcard.vcf`}>👤 Save contact</a>
+      <a class="lnk" style={btn} rel="nofollow" href={`/b/${b.slug}/vcard.vcf`}>👤 Save contact</a>
       <a class="lnk" style={btn} href={`/b/${b.slug}`}>🏪 Full business profile</a>
       {socials.length > 0 && <div class="row" style="justify-content:center;margin-top:18px">{socials.map(([label, u]) => <a class="badge" style={`border-color:${t.accent}66;color:${t.accent}`} href={u!} rel="nofollow noopener" target="_blank">{label}</a>)}</div>}
       <img src={`/b/${b.slug}/qr.svg`} alt="QR code" width="140" height="140" style="margin:26px auto 0;border-radius:12px" />
@@ -700,7 +700,7 @@ pub.get("/b/:slug/vcard.vcf", async (c) => {
     claimed && b.email ? `EMAIL:${esc(b.email)}` : "",
     b.city ? `ADR;TYPE=WORK:;;${esc(claimed && b.address ? b.address : "")};${esc(b.city)};;;India` : "",
     `URL:${siteUrl(c)}/bio/${b.slug}`, "END:VCARD"].filter(Boolean);
-  return c.body(lines.join("\r\n"), 200, { "content-type": "text/vcard; charset=utf-8", "content-disposition": `attachment; filename="${b.slug}.vcf"` });
+  return c.body(lines.join("\r\n"), 200, { "content-type": "text/vcard; charset=utf-8", "x-robots-tag": "noindex", "content-disposition": `attachment; filename="${b.slug}.vcf"` });
 });
 
 // ───────────────────────── Click tracking ─────────────────────────
@@ -761,7 +761,7 @@ pub.get("/pricing", (c) => page(c, { title: "Membership plans", desc: "Free and 
 )));
 
 // ───────────────────────── SEO files ─────────────────────────
-pub.get("/robots.txt", (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /go/\nDisallow: /*/contact\nDisallow: /*/call\n\nSitemap: ${siteUrl(c)}/sitemap.xml\n`));
+pub.get("/robots.txt", (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /go/\nDisallow: /*/contact\nDisallow: /*/call\nDisallow: /login\nDisallow: /signup\nDisallow: /b/*/report\nDisallow: /b/*/vcard.vcf\nDisallow: /b/*/qr.svg\nDisallow: /b/*/standee\nDisallow: /b/*/rate-board\n\nSitemap: ${siteUrl(c)}/sitemap.xml\n`));
 
 const SM_CHUNK = 5000;
 pub.get("/sitemap.xml", async (c) => {
