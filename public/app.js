@@ -64,3 +64,24 @@ if (window.innerWidth > 900) document.querySelectorAll("details.flt").forEach(fu
     document.addEventListener("click", function (e) { if (!inp.parentNode.contains(e.target)) box.hidden = true; });
   });
 })();
+
+// Map: nearest jewellery hubs. The position stays in the browser and is not sent to us.
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-nearme]"), out = document.querySelector("[data-near]");
+  if (!b || !out) return;
+  var say = function (t) { out.textContent = ""; var p = document.createElement("p"); p.className = "small muted"; p.textContent = t; out.appendChild(p); };
+  if (!navigator.geolocation) return say("Your browser cannot share a location. Pick a city on the map instead.");
+  say("Finding you...");
+  navigator.geolocation.getCurrentPosition(function (g) {
+    var R = Math.PI / 180, la = g.coords.latitude * R, lo = g.coords.longitude * R;
+    var near = [].map.call(document.querySelectorAll(".mapbox a[data-lat]"), function (a) {
+      var y = a.dataset.lat * R, x = a.dataset.lng * R, h = Math.pow(Math.sin((y - la) / 2), 2) + Math.cos(la) * Math.cos(y) * Math.pow(Math.sin((x - lo) / 2), 2);
+      return { a: a, km: 12742 * Math.asin(Math.sqrt(h)) };
+    }).sort(function (p, q) { return p.km - q.km; }).slice(0, 5);
+    if (!near.length) return say("Nothing in this category yet.");
+    say("Nearest to you:");
+    var row = document.createElement("div"); row.className = "row"; row.style.gap = "8px";
+    near.forEach(function (n) { var l = document.createElement("a"); l.className = "chip"; l.href = n.a.getAttribute("href"); l.textContent = n.a.dataset.name + " \u00b7 " + n.a.dataset.n + " \u00b7 " + Math.round(n.km) + " km"; row.appendChild(l); });
+    out.appendChild(row);
+  }, function () { say("Location was not shared. Pick a city on the map instead."); }, { timeout: 10000, maximumAge: 600000 });
+});

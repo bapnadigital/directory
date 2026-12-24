@@ -49,7 +49,7 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" />
-        <link rel="stylesheet" href="/style.css?v=10" />
+        <link rel="stylesheet" href="/style.css?v=11" />
         {o.jsonld != null && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(o.jsonld).replace(/</g, "\\u003c") }} />}
         {!/^\/(admin|dashboard|widget)/.test(c.req.path) && (<>
           <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TC4X7K6T" />
@@ -78,7 +78,7 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
           </header>
         )}
         {!o.bare && (
-          <nav class="subnav"><a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/categories">Categories</a><a href="/pricing">Membership</a><a href="/for-jewellers">For Jewellers</a></nav>
+          <nav class="subnav"><a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/map">Map</a><a href="/categories">Categories</a><a href="/pricing">Membership</a><a href="/for-jewellers">For Jewellers</a></nav>
         )}
         {body}
         {!o.bare && (
@@ -86,13 +86,13 @@ export function page(c: Context<AppEnv>, o: PageOpts, body: Child) {
             <div class="wrap">
               <span>© {new Date().getFullYear()} {brand}</span>
               <span class="row">
-                <a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/pricing">Membership</a>
-                <a href="/guides">Guides</a><a href="/signup">List your business</a><a href="/advertise">Advertise</a><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/hi" lang="hi">हिन्दी</a><a href="/gu" lang="gu">ગુજરાતી</a>
+                <a href="/directory">Directory</a><a href="/rates">Gold rates</a><a href="/tools">Tools</a><a href="/requirements">Trade board</a><a href="/news">News</a><a href="/events">Events</a><a href="/states">States</a><a href="/cities">Cities</a><a href="/map">Map</a><a href="/pricing">Membership</a>
+                <a href="/guides">Guides</a><a href="/list-your-business">List your business</a><a href="/advertise">Advertise</a><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/hi" lang="hi">हिन्दी</a><a href="/gu" lang="gu">ગુજરાતી</a>
               </span>
             </div>
           </footer>
         )}
-        <script src="/app.js?v=5" defer></script>
+        <script src="/app.js?v=6" defer></script>
         <script src="/tools.js?v=5" defer></script>
       </body>
     </html>

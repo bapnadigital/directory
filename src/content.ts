@@ -1,22 +1,35 @@
 export const TRADE_TYPES = [
-  { slug: "manufacturer", label: "Manufacturers", keyword: "manufactur", icon: "🏭" },
-  { slug: "wholesaler", label: "Wholesalers", keyword: "wholesale", icon: "📦" },
-  { slug: "retailer", label: "Retail jewellers", keyword: "jewellers", icon: "🏬" },
-  { slug: "exporter", label: "Exporters", keyword: "export", icon: "🚢" },
-  { slug: "bullion", label: "Bullion dealers", keyword: "bullion", icon: "🪙" },
-  { slug: "diamonds", label: "Diamonds", keyword: "diam", icon: "💎" },
-  { slug: "gemstones", label: "Gems & stones", keyword: "gems", icon: "🔮" },
-  { slug: "silver", label: "Silver", keyword: "silver", icon: "⚪" },
-  { slug: "chains", label: "Chains", keyword: "chain", icon: "🔗" },
-  { slug: "hallmarking", label: "Hallmarking centres", keyword: "hallmark", icon: "✅" },
-  { slug: "refiner", label: "Refiners", keyword: "refin", icon: "🔥" },
-  { slug: "cad_casting", label: "CAD & casting", keyword: "casting", icon: "🖥️" },
-  { slug: "tools", label: "Tools & machinery", keyword: "tools", icon: "🛠️" },
-  { slug: "pearls", label: "Pearls", keyword: "pearl", icon: "🦪" },
-  { slug: "packaging", label: "Packaging & display", keyword: "packag", icon: "🎁" },
-  { slug: "allied", label: "Allied services", keyword: "zz-allied-zz", icon: "🤝" },
-] as const;
+  { slug: "manufacturer", label: "Manufacturers", keywords: ["manufactur"], icon: "🏭" },
+  { slug: "wholesaler", label: "Wholesalers", keywords: ["wholesale"], icon: "📦" },
+  { slug: "retailer", label: "Retail jewellers", keywords: ["jewellers"], icon: "🏬" },
+  { slug: "exporter", label: "Exporters", keywords: ["export"], icon: "🚢" },
+  { slug: "bullion", label: "Bullion dealers", keywords: ["bullion"], icon: "🪙" },
+  { slug: "diamonds", label: "Diamonds", keywords: ["diam"], icon: "💎" },
+  { slug: "gemstones", label: "Gems & stones", keywords: ["gems"], icon: "🔮" },
+  { slug: "silver", label: "Silver", keywords: ["silver"], icon: "⚪" },
+  { slug: "chains", label: "Chains", keywords: ["chain"], icon: "🔗" },
+  { slug: "hallmarking", label: "Hallmarking centres", keywords: ["hallmark", "assay"], icon: "✅" },
+  { slug: "refiner", label: "Refiners", keywords: ["refin"], icon: "🔥" },
+  { slug: "cad_casting", label: "CAD & casting", keywords: ["casting"], icon: "🖥️" },
+  { slug: "tools", label: "Tools & machinery", keywords: ["tools", "machin", "laser"], icon: "🛠️" },
+  { slug: "pearls", label: "Pearls", keywords: ["pearl"], icon: "🦪" },
+  { slug: "packaging", label: "Packaging & display", keywords: ["packag", "jewellery box", "jewel box"], icon: "🎁" },
+  { slug: "imitation", label: "Imitation & fashion", keywords: ["imitation", "artificial", "artifical", "fashion jewel"], icon: "📿" },
+  { slug: "antique", label: "Antique, kundan & temple", keywords: ["antique", "kundan", "temple jewel"], icon: "🛕" },
+  { slug: "platinum", label: "Platinum", keywords: ["platinum"], icon: "💍" },
+  { slug: "labgrown", label: "Lab-grown diamonds", keywords: ["lab grown", "labgrown", "lab-grown", "cvd"], icon: "🔬" },
+  { slug: "software", label: "Software & technology", keywords: ["software", "infotech"], icon: "💻" },
+  { slug: "training", label: "Training institutes", keywords: ["institute", "academy"], icon: "🎓" },
+  { slug: "security", label: "Safes & security", keywords: ["locker", "security", "safe "], icon: "🔐" },
+  { slug: "logistics", label: "Logistics & insurance", keywords: ["logistic", "courier", "insurance"], icon: "🚚" },
+  { slug: "allied", label: "Allied services", keywords: [], icon: "🤝" },
+] as const satisfies readonly { slug: string; label: string; keywords: readonly string[]; icon: string }[];
 export const findType = (slug?: string | null) => TRADE_TYPES.find((t) => t.slug === slug);
+
+/** Listings in a category: tagged with it, or with a telling word in the business name. Table alias must be b. */
+export function typeCond(t: { slug: string; keywords: readonly string[] }): { sql: string; args: string[] } {
+  return { sql: `(EXISTS (SELECT 1 FROM business_types t WHERE t.business_id = b.id AND t.type = ?)${t.keywords.map(() => " OR b.name LIKE ?").join("")})`, args: [t.slug, ...t.keywords.map((k) => `%${k}%`)] };
+}
 
 export const CITIES = [
   ["mumbai", "Mumbai", "Zaveri Bazaar, Opera House, Bhuleshwar"],

@@ -16,7 +16,7 @@ import { LatestNews, LatestRequests } from "./market";
 import { Festive, festiveMode } from "../festive";
 import { TOOLS } from "./tools";
 import { DAILY_REVEALS, hasReveal, isPaidMember, revealsToday } from "./contact";
-import { CITIES, STATES, THEMES, TRADE_TYPES, findCity, findState, findType, initials, locality, safeUrl, tidyCity, tidyName, waNumber } from "../content";
+import { CITIES, STATES, THEMES, TRADE_TYPES, findCity, findState, findType, typeCond, initials, locality, safeUrl, tidyCity, tidyName, waNumber } from "../content";
 import { BizCard, type Card, Field, Flash, page, siteUrl } from "../ui";
 
 export const pub = new Hono<AppEnv>();
@@ -43,8 +43,9 @@ function where(f: Filters): { sql: string; args: unknown[] } {
   if (f.state) { parts.push(`b.state = ?`); args.push(f.state); }
   const t = findType(f.type);
   if (t) {
-    parts.push(`(EXISTS (SELECT 1 FROM business_types t WHERE t.business_id = b.id AND t.type = ?) OR b.name LIKE ?)`);
-    args.push(t.slug, `%${t.keyword}%`);
+    const tc = typeCond(t);
+    parts.push(tc.sql);
+    args.push(...tc.args);
   }
   if (f.claimed) parts.push(`b.owner_id IS NOT NULL`);
   if (f.gstok) parts.push(`b.gst IS NOT NULL`);
@@ -117,6 +118,7 @@ pub.get("/", async (c) => {
             <a class="card tile" href={`/category/${t.slug}`}><div class="ic">{t.icon}</div><b class="small">{t.label}</b></a>
           ))}
         </div>
+        <p class="center small" style="margin:14px 0 0"><a class="gold" href="/categories">All categories →</a></p>
       </section>
 
       {featured.results.length > 0 && (
@@ -137,7 +139,7 @@ pub.get("/", async (c) => {
       )}
 
       <section class="wrap">
-        <div class="head"><div><div class="eyebrow">Popular hubs</div><h2>Explore by city</h2></div><span class="row"><a class="gold small" href="/states">By state →</a><a class="gold small" href="/cities">All cities →</a></span></div>
+        <div class="head"><div><div class="eyebrow">Popular hubs</div><h2>Explore by city</h2></div><span class="row"><a class="gold small" href="/map">Map →</a><a class="gold small" href="/states">By state →</a><a class="gold small" href="/cities">All cities →</a></span></div>
         <div class="grid g4">
           {CITIES.slice(0, 8).map((ct) => (
             <a class="card" href={`/city/${ct.slug}`}>📍<h3 style="margin-top:18px;font-size:18px">{ct.label}</h3><div class="tiny muted">{ct.note}</div></a>
@@ -179,9 +181,9 @@ pub.get("/", async (c) => {
       <section class="wrap">
         <div class="band">
           <div class="eyebrow">Free to start</div>
-          <h2 style="font-size:30px;margin:8px 0">Your business may already be listed.</h2>
-          <p class="muted" style="max-width:520px;margin:0 auto 18px">Find it, claim it and make it yours in a few minutes.</p>
-          <div class="row" style="justify-content:center"><a class="btn" href="/signup">List or claim your business</a><a class="btn ghost" href="/pricing">See membership plans</a></div>
+          <h2 style="font-size:30px;margin:8px 0">Be the jeweller Google and ChatGPT can read about.</h2>
+          <p class="muted" style="max-width:520px;margin:0 auto 18px">Your business may already be listed. Claim it free and complete your page. No commission.</p>
+          <div class="row" style="justify-content:center"><a class="btn" href="/list-your-business">List or claim your business</a><a class="btn ghost" href="/pricing">See membership plans</a></div>
         </div>
       </section>
     </main>
@@ -303,7 +305,7 @@ pub.get("/category/:slug", async (c) => {
   const f: Filters = { q: c.req.query("q"), type: t.slug, claimed: c.req.query("claimed") === "1", gstok: c.req.query("gstok") === "1", sort: ["name", "views", "rated"].includes(c.req.query("sort") ?? "") ? c.req.query("sort") : undefined };
   const p = pageNum(c.req.query("page"));
   const data = await search(c.env.DB, f, p);
-  return page(c, { title: `${t.label} — jewellery trade directory`, desc: `Find ${t.label.toLowerCase()} in the Indian jewellery trade. ${data.total.toLocaleString("en-IN")} businesses listed.`, path: `/category/${t.slug}`, jsonld: crumbs(c, [["Categories", "/categories"], [t.label, `/category/${t.slug}`]]), noindex: p > 1 || !!f.q },
+  return page(c, { title: `${t.label} — jewellery trade directory`, desc: `Find ${t.label.toLowerCase()} in the Indian jewellery trade. ${data.total.toLocaleString("en-IN")} businesses listed.`, path: `/category/${t.slug}`, jsonld: crumbs(c, [["Categories", "/categories"], [t.label, `/category/${t.slug}`]]), noindex: p > 1 || !!f.q || data.total < 3 },
     listing(t.label, "Businesses tagged by their owners appear first.", `/category/${t.slug}`, f, p, data, false, c));
 });
 
@@ -354,6 +356,7 @@ pub.get("/categories", (c) => page(c, { title: "Jewellery trade categories", des
 pub.get("/cities", async (c) => { const g = await geo(c.env.DB); return page(c, { title: "Jewellery hubs of India", desc: "Browse jewellery businesses by city.", path: "/cities" }, (
   <main class="wrap" style="padding-top:26px">
     <h1 style="font-size:30px">Jewellery hubs</h1>
+    <p class="small"><a class="gold" href="/map">See them on the map →</a></p>
     <div class="grid g4" style="margin-top:18px">
       {CITIES.map((ct) => <a class="card" href={`/city/${ct.slug}`}><h3 style="font-size:17px">📍 {ct.label}</h3><div class="tiny muted">{ct.note}</div></a>)}
     </div>
@@ -443,7 +446,8 @@ pub.get("/b/:slug", async (c) => {
     desc: (b.about || facts.desc).replace(/\s+/g, " ").slice(0, 160),
     path: `/b/${b.slug}`,
     jsonld: { "@context": "https://schema.org", "@type": "JewelryStore", name: b.name, url,
-      address: { "@type": "PostalAddress", addressLocality: b.city ?? undefined, streetAddress: claimed ? b.address ?? undefined : undefined, addressCountry: "IN" },
+      address: { "@type": "PostalAddress", addressLocality: b.city ?? undefined, addressRegion: b.state ?? undefined, streetAddress: b.address ?? undefined, addressCountry: "IN" },
+      ...(typeLabels.length ? { knowsAbout: typeLabels } : {}),
       ...(rev && rev.count > 0 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: Number(rev.avg.toFixed(1)), reviewCount: rev.count } } : {}),
       ...(b.logo_image ? { image: `${siteUrl(c)}/img/${b.logo_image}` } : {}) },
   }, (
@@ -774,7 +778,16 @@ pub.get("/sitemap/:file", async (c) => {
   const file = c.req.param("file");
   const base = siteUrl(c);
   const xml = (urls: string[]) => c.body(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join("\n")}\n</urlset>`, 200, { "content-type": "application/xml", "cache-control": "public, max-age=3600" });
-  if (file === "pages.xml") return xml(["/", "/directory", "/cities", "/pricing", "/rates", "/tools", "/states", "/categories", "/requirements", "/news", "/events", "/about", "/advertise", "/guides", "/hi", "/gu", "/for-jewellers", ...["bis-hallmark-huid", "gst-on-gold-jewellery", "how-gold-jewellery-price-is-calculated", "995-vs-999-gold", "gold-weight-units", "import-duty-on-gold-silver"].map((g) => `/guides/${g}`), ...CITIES.flatMap((ct) => ["manufacturer", "wholesaler", "retailer", "bullion", "diamonds", "silver", "chains", "hallmarking", "refiner"].map((t) => `/city/${ct.slug}/${t}`)), "/tools/gst-number-checker", ...TOOLS.map((t) => `/tools/${t.slug}`), ...STATES.slice(0, 22).map((x) => `/state/${x.slug}`), ...CITIES.map((x) => `/city/${x.slug}`), ...TRADE_TYPES.map((t) => `/category/${t.slug}`)]);
+  if (file === "pages.xml") {
+    // Category pages with fewer than 3 businesses are noindex, so leave them out.
+    const found = await Promise.all(TRADE_TYPES.map(async (t) => {
+      const tc = typeCond(t);
+      return { t, rows: (await c.env.DB.prepare(`SELECT b.city_slug AS s, count(*) AS n FROM businesses b WHERE ${tc.sql} GROUP BY b.city_slug`).bind(...tc.args).all<{ s: string | null; n: number }>()).results };
+    }));
+    const cats = found.filter((x) => x.rows.reduce((a, r) => a + r.n, 0) >= 3).map((x) => `/category/${x.t.slug}`);
+    const combos = found.flatMap((x) => x.rows.filter((r) => r.n >= 3 && findCity(r.s)).map((r) => `/city/${r.s}/${x.t.slug}`));
+    return xml(["/", "/map", "/list-your-business", "/directory", "/cities", "/pricing", "/rates", "/tools", "/states", "/categories", "/requirements", "/news", "/events", "/about", "/advertise", "/guides", "/hi", "/gu", "/for-jewellers", ...["bis-hallmark-huid", "gst-on-gold-jewellery", "how-gold-jewellery-price-is-calculated", "995-vs-999-gold", "gold-weight-units", "import-duty-on-gold-silver"].map((g) => `/guides/${g}`), ...combos, "/tools/gst-number-checker", ...TOOLS.map((t) => `/tools/${t.slug}`), ...STATES.slice(0, 22).map((x) => `/state/${x.slug}`), ...CITIES.map((x) => `/city/${x.slug}`), ...cats]);
+  }
   const m = /^b-(\d{1,3})\.xml$/.exec(file);
   if (!m) return c.notFound();
   const i = parseInt(m[1]!, 10);
